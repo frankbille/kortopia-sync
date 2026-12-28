@@ -1,0 +1,233 @@
+"""Pictures of the cards, from the same three sources as the app, the most trusted first. docs/ARCHITECTURE.md says why these.
+
+A picture is fetched once and kept in the folder. The name of the file is made of its address, so a card's id is never part of a path, and a
+better source never overwrites what another one gave.
+"""
+from __future__ import annotations
+
+import concurrent.futures
+import datetime
+import hashlib
+import json
+import shutil
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+from typing import NamedTuple, Optional
+
+from . import files
+from .problem import Problem
+from .web import Refused, Site
+
+INDEX = "/index.json"
+# TCGdex has pictures of these without having them in its list. Its own server makes the same exception.
+NOT_IN_THE_LIST = {"en/30th", "en/me06"}
+# TCGdex shows the alternate artwork ("28a") for these too.
+WRONG_AT_TCGDEX = {"en/g1-28", "en/g1-73", "en/xy4-65", "en/xy6-92", "en/xy8-146", "en/xy10-43"}
+ASK_AGAIN_DAYS = 30  # for a picture that wasn't there
+SMALLEST = 1000  # bytes
+PATIENCE = 30 * 60  # seconds without a connection, not counting sleep. Then the source is left alone
+
+# TCGdex set id -> pokemontcg.io set id. The app's maker checked by name which card is which.
+POKEMONTCG = {
+    "swsh4.5sv": "swsh45sv", "swsh9tg": "swsh9tg", "swsh10tg": "swsh10tg", "swsh11tg": "swsh11tg", "swsh12tg": "swsh12tg",
+    "swsh12.5gg": "swsh12pt5gg", "cel25": "cel25", "swshp": "swshp", "smp": "smp", "xyp": "xyp", "bwp": "bwp", "hgssp": "hsp",
+    "sm2": "sm2", "sm3.5": "sm35", "sm6": "sm6", "sm7.5": "sm75", "sm10": "sm10", "xy8": "xy8", "pl2": "pl2", "pop6": "pop6",
+    "ecard2": "ecard2", "ecard3": "ecard3", "exu": "ex10", "bog": "bp", "svp": "svp", "sve": "sve",
+    "2011bw": "mcd11", "2012bw": "mcd12", "2014xy": "mcd14", "2015xy": "mcd15", "2016xy": "mcd16", "2017sm": "mcd17",
+    "2018sm": "mcd18", "2019sm": "mcd19", "2021swsh": "mcd21", "2022swsh": "mcd22",
+    "dc1": "dc1", "ex14": "ex14", "sv03.5": "sv3pt5",
+    "tk-ex-latia": "tk1a", "tk-ex-latio": "tk1b", "tk-ex-p": "tk2a", "tk-ex-m": "tk2b",
+}
+# The Celebrations Classic Collection there, by the card's own number.
+CLASSICS = ("2_A 4_A 15_A 73_A 8_A 15_B 15_C 24_A 20_A 66_A 9_A 86_A 88_A 93_A 17_A 15_D 109_A 145_A 107_A 113_A 114_A 54_A 97_A 76_A 60_A").split()
+ALTERNATES = {"24a": "xy4", "28a": "g1", "54a": "xy10", "55a": "xy3", "92a": "xy6", "107a": "xy9"}
+
+KINDS = ((b"\x89PNG", ".png"), (b"\xff\xd8\xff", ".jpg"), (b"RIFF", ".webp"))
+
+
+class Source(NamedTuple):
+    name: str
+    address: str
+    workers: int
+    pause: float  # seconds between two requests, whoever sends them
+
+
+# In the order they are trusted.
+SOURCES = {s.name: s for s in (
+    Source("tcgdex", "https://assets.tcgdex.net", 4, 0.1),
+    Source("pokemontcg", "https://images.pokemontcg.io", 2, 0.5),
+    Source("cardcorpus", "https://img.cardcorpus.com", 1, 1.0),  # run by volunteers, who ask not to be crawled
+)}
+
+
+class Candidate(NamedTuple):
+    source: str
+    large: str
+    small: Optional[str]  # without one, the server makes it
+
+
+class Pictures:
+    def __init__(self, folder: Path, sources: Optional[dict] = None):
+        self.folder, self.sources = folder / "pictures", sources or SOURCES
+        # What is known about each address: the checksum of what it gave, or the day it had nothing.
+        self.about = folder / "pictures.json"
+        self.known: dict = files.read_json(self.about, {})
+        self.sites = {name: Site(s.address, pause=s.pause, patience=PATIENCE) for name, s in self.sources.items()}
+        self.refused: dict = {}  # source -> why. It is left alone for the rest of the run
+        self.corpus = json.loads((Path(__file__).parent / "cardcorpus.json").read_text())
+        self.pool = concurrent.futures.ThreadPoolExecutor(sum(s.workers for s in self.sources.values()))
+        self._turns = {name: threading.Semaphore(s.workers) for name, s in self.sources.items()}
+        self.strange: list = []
+
+    def index(self) -> dict:
+        """TCGdex's list of its pictures: language -> series -> set -> number."""
+        answer = self.sites["tcgdex"].ask(INDEX)
+        try:
+            index = json.loads(answer.data) if answer.status == 200 else None
+            if index and all(isinstance(index[language], dict) for language in ("en", "ja")):
+                return index
+        except (ValueError, KeyError, TypeError):
+            pass
+        raise Problem("TCGdex's list of its pictures can't be read. No pictures were changed")
+
+    def candidates(self, card: str, set_: str, series: str, index: dict) -> list:
+        """Where a card's picture can be, best first."""
+        language, set_id = set_.split("/")
+        number, own_id = card[len(set_) + 1:], card.split("/")[1]
+        found = []
+        listed = number in index.get(language, {}).get(series, {}).get(set_id, {})
+        if (listed or set_ in NOT_IN_THE_LIST) and card not in WRONG_AT_TCGDEX:
+            path = f"/{language}/{series}/{set_id}/{number}"
+            found.append(Candidate("tcgdex", path + "/high.webp", path + "/low.webp"))
+        if language == "en":
+            if there := pokemontcg(set_id, number, card in WRONG_AT_TCGDEX):
+                found.append(Candidate("pokemontcg", "/{}/{}_hires.png".format(*there), None))
+            if own_id in self.corpus:
+                found.append(Candidate("cardcorpus", f"/s1/960/{self.corpus[own_id]}.avif", None))
+        return found
+
+    # What we have --------------------------------------------------------------------------------------------------
+
+    def _path(self, source: str, address: str) -> Path:
+        name = hashlib.sha256(f"{source} {address}".encode()).hexdigest()[:32]
+        return self.folder / name[:2] / name
+
+    def checksum(self, source: str, address: str) -> Optional[str]:
+        """Of the picture, if we have it."""
+        name, path = f"{source} {address}", self._path(source, address)
+        if not path.exists():
+            return None
+        known = self.known.get(name)
+        if not known or len(known) != 64:
+            known = self.known[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        return known
+
+    def content(self, source: str, address: str) -> bytes:
+        return self._path(source, address).read_bytes()
+
+    def was_missing(self, source: str, address: str) -> bool:
+        """Whether it was asked for lately, and wasn't there."""
+        day = self.known.get(f"{source} {address}", "")
+        return len(day) == 10 and (datetime.date.today() - datetime.date.fromisoformat(day)).days < ASK_AGAIN_DAYS
+
+    def remembers(self, found: list) -> bool:
+        return any(f"{c.source} {c.large}" in self.known or self._path(c.source, c.large).exists() for c in found)
+
+    def save(self) -> None:
+        files.write_json(self.about, self.known)
+
+    def close(self) -> None:
+        for site in self.sites.values():
+            site.stop()
+        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.save()
+
+    # Fetching ------------------------------------------------------------------------------------------------------
+
+    def best(self, found: list) -> Optional[Candidate]:
+        """The first of them that has a picture. Fetches it if we don't have it."""
+        for c in found:
+            if self.checksum(c.source, c.large) or not self.was_missing(c.source, c.large) and self._fetch(c.source, c.large):
+                if c.small and not self.checksum(c.source, c.small) and not self.was_missing(c.source, c.small) and not self._fetch(c.source, c.small):
+                    if c.source in self.refused:
+                        return None
+                return c
+            if c.source in self.refused:
+                return None  # A less trusted one must not take its place just because it was busy today.
+        return None
+
+    def _fetch(self, source: str, address: str) -> bool:
+        with self._turns[source]:
+            if source in self.refused:
+                return False
+            try:
+                answer = self.sites[source].ask(address)
+            except Refused as e:
+                self.refused[source] = str(e)
+                return False
+        name = f"{source} {address}"
+        if answer.status == 404:
+            self.known[name] = datetime.date.today().isoformat()
+            return False
+        if answer.status != 200:
+            self.refused[source] = f"{self.sites[source].host} turned us away (it answered {answer.status})"
+            return False
+        picture = usable(answer.data)
+        if picture is None:
+            self.strange.append(name)
+            return False
+        files.write(self._path(source, address), picture)
+        self.known[name] = hashlib.sha256(picture).hexdigest()
+        return True
+
+
+def pokemontcg(set_id: str, number: str, wrong_at_tcgdex: bool) -> Optional[tuple]:
+    """(set, number) at images.pokemontcg.io, or None. The odd numbers are as they are there."""
+    if wrong_at_tcgdex:
+        return set_id, number
+    if set_id == "cel25cc":
+        index = int(number[2:]) - 1
+        return ("cel25c", CLASSICS[index]) if index < len(CLASSICS) else None
+    if set_id == "xya":
+        return (ALTERNATES[number], number) if number in ALTERNATES else None
+    if set_id not in POKEMONTCG:
+        return None
+    if set_id in ("ecard2", "ecard3"):
+        # "H01" is "H1" there, and the a and b printings of one card share its picture.
+        number = "H" + str(int(number[1:])) if number[0] == "H" else number.rstrip("ab")
+    if set_id in ("svp", "sve") and number.isdigit():
+        number = str(int(number))
+    if set_id == "bwp" and number in ("BW04", "BW05"):
+        number = "BW0" + number[2:]
+    if set_id == "exu" and number == "%3F":
+        number = "question"
+    return POKEMONTCG[set_id], number
+
+
+def usable(picture: bytes) -> Optional[bytes]:
+    """The picture as the server takes it, or None if it isn't one. PNG is five times as big as it needs to be, and the server can't read AVIF."""
+    kind = next((ending for start, ending in KINDS if picture.startswith(start)), None)
+    if picture[4:12] in (b"ftypavif", b"ftypavis"):
+        kind = ".avif"
+    if kind is None or len(picture) < SMALLEST:
+        return None
+    return jpeg(picture, kind) if kind in (".png", ".avif") else picture
+
+
+def jpeg(picture: bytes, kind: str) -> bytes:
+    """With `sips`, which is part of macOS, or with ImageMagick anywhere else."""
+    with tempfile.TemporaryDirectory() as folder:
+        before, after = Path(folder) / ("in" + kind), Path(folder) / "out.jpg"
+        before.write_bytes(picture)
+        if shutil.which("sips"):
+            command = ["sips", "-s", "format", "jpeg", "-s", "formatOptions", "80", str(before), "--out", str(after)]
+        elif shutil.which("magick"):
+            command = ["magick", str(before), "-background", "white", "-flatten", "-quality", "80", str(after)]
+        else:
+            raise Problem("Some pictures have to be converted. That needs macOS, or ImageMagick (magick)")
+        done = subprocess.run(command, capture_output=True, text=True)
+        if done.returncode or not after.exists():
+            raise Problem(f"A picture couldn't be converted: {(done.stderr or done.stdout).strip()[:200]}")
+        return after.read_bytes()

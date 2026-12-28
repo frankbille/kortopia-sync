@@ -1,0 +1,225 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from kortopia_sync import tcgdex
+from kortopia_sync.problem import Problem
+
+from tests import pretend
+from tests.repository import card, cards_set, pack, series
+
+BROKEN = "const card: Card = {name: makeName()}\nexport default card\n"
+
+
+def moss(cards, **fields):
+    return series("Moss", [cards_set("Moss Hollow", "moss1", cards, **fields)])
+
+
+def read(repository, languages=("en",), **options):
+    return tcgdex.read(pack(repository, **options), list(languages))
+
+
+def by_id(catalog):
+    return {c["id"]: c for c in catalog.cards}
+
+
+def cardmarket(number, **fields):
+    return {"thirdParty": {"cardmarket": number}, **fields}
+
+
+class Sets(unittest.TestCase):
+    def test_ids_and_names_per_language(self):
+        both = {"en": "Moss Hollow", "ja": "コケのくぼみ"}
+        repository = [
+            series("Moss", [cards_set("Moss Hollow", "moss1", {"1": card({"en": "Pebblit", "de": "Kiesel"})}, name=both)]),
+            series("Koke", [cards_set("Koke", "moss1", {"1": card({"ja": "ペブリット"})}, name={"ja": "コケ"})], asian=True,
+                   name={"ja": "コケ"}),
+        ]
+        catalog = read(repository, ["en", "ja"])
+        self.assertEqual([(s["id"], s["name"]) for s in catalog.sets], [("en/moss1", "Moss Hollow"), ("ja/moss1", "コケ")])
+        self.assertEqual([(c["id"], c["set"], c["name"]) for c in catalog.cards],
+                         [("en/moss1-1", "en/moss1", "Pebblit"), ("ja/moss1-1", "ja/moss1", "ペブリット")])
+        self.assertEqual(catalog.series, {"en/moss1": "moss", "ja/moss1": "koke"})
+        self.assertEqual(catalog.version, "0123456789")
+
+    def test_what_is_not_in_the_language_is_left_out(self):
+        repository = [series("Moss", [
+            cards_set("Moss Hollow", "moss1", {"1": card("Pebblit"), "2": card({"fr": "Caillou"})}),
+            cards_set("Fern Gully", "fern1", {"1": card("Fernling")}, name={"fr": "Ravin"}),
+            cards_set("Silent Bog", "bog1", {"1": card({"fr": "Muet"})}),
+        ])]
+        catalog = read(repository)
+        self.assertEqual([s["id"] for s in catalog.sets], ["en/moss1"])
+        self.assertEqual([c["id"] for c in catalog.cards], ["en/moss1-1"])
+        self.assertEqual(catalog.broken, [])
+
+    def test_digital_series_and_jumbo_set_are_left_out(self):
+        repository = [
+            moss({"1": card("Pebblit")}),
+            series("Pocket", [cards_set("Glass Pond", "glass1", {"1": card("Fernling")})], id_="tcgp"),
+            series("Huge", [cards_set("Huge", "jumbo", {"1": card("Boulderon")})]),
+        ]
+        self.assertEqual([s["id"] for s in read(repository).sets], ["en/moss1"])
+
+    def test_simplified_chinese_that_repeats_traditional_is_left_out_and_counted(self):
+        repository = [series("Koke", asian=True, name={"zh-tw": "苔", "zh-cn": "苔"}, sets=[
+            cards_set("Same", "same1", {n: card({"zh-tw": "小石", "zh-cn": "小石"}) for n in "12"}, name={"zh-tw": "苔洞", "zh-cn": "苔洞"}),
+            cards_set("Own", "own1", {"1": card({"zh-cn": "小蕨"})}, name={"zh-cn": "蕨谷"}),
+        ])]
+        catalog = read(repository, ["zh-tw", "zh-cn"])
+        self.assertEqual([s["id"] for s in catalog.sets], ["zh-tw/same1", "zh-cn/own1"])
+        self.assertEqual(dict(catalog.left_out), {"listed as simplified Chinese, but in traditional characters": 2})
+
+    def test_order_of_the_cards(self):
+        numbers = ["TG01", "10", "2a", "1", "2"]
+        catalog = read([moss({n: card("Pebblit") for n in numbers})])
+        self.assertEqual([(c["number"], c["position"]) for c in catalog.cards], [("1", 1), ("2", 2), ("2a", 3), ("10", 4), ("TG01", 5)])
+
+    def test_release_date_as_an_object_and_order_of_sets(self):
+        repository = [series("Moss", [
+            cards_set("Later", "late1", {"1": card("Pebblit")}, date={"en": "2031-05-05", "fr": "2031-06-06"}),
+            cards_set("Early", "early1", {"1": card("Fernling")}, date={"fr": "2029-01-02"}),
+        ])]
+        self.assertEqual([(s["id"], s["releaseDate"]) for s in read(repository).sets],
+                         [("en/early1", "2029-01-02"), ("en/late1", "2031-05-05")])
+
+    def test_promo_sets_have_no_official_count(self):
+        repository = [series("Moss", [cards_set("Gifts", "svp", {"1": card()}, official=40), cards_set("Plain", "basep", {"1": card()}, official=40),
+                                      cards_set("Moss Hollow", "moss1", {"1": card()}, official=40)])]
+        official = {s["id"]: s.get("official") for s in read(repository).sets}
+        self.assertEqual(official, {"en/svp": None, "en/basep": None, "en/moss1": 40})
+
+
+class Printed(unittest.TestCase):
+    def printed(self, set_id, numbers, official=None, others=()):
+        sets = [cards_set("Chosen", set_id, {n: card() for n in numbers}, official=official),
+                *(cards_set(name, id_, {n: card("Fernling") for n in ns}, official=total) for name, id_, ns, total in others)]
+        catalog = read([series("Moss", sets)])
+        return {c["id"].split("-", c["id"].count("-"))[-1]: c.get("printed") for c in catalog.cards if c["set"] == f"en/{set_id}"}
+
+    def test_plain_numbers(self):
+        self.assertEqual(self.printed("moss1", ["007", "7a", "12b"], official=30), {"007": "7/30", "7a": "7a/30", "12b": "12b/30"})
+
+    def test_code_sets(self):
+        self.assertEqual(self.printed("svp", ["045"]), {"045": "SVP 45"})
+        self.assertEqual(self.printed("swshp", ["SWSH045"]), {"SWSH045": "SWSH 45"})
+
+    def test_letters_with_total_and_alone(self):
+        self.assertEqual(self.printed("moss1", ["TG01", "TG02", "TG30", "SL1", "ZZ1"], official=30),
+                         {"TG01": "TG1/TG3", "TG02": "TG2/TG3", "TG30": "TG30/TG3", "SL1": "SL1", "ZZ1": None})
+
+    def test_bare_and_unknown_number_sets(self):
+        self.assertEqual(self.printed("basep", ["1"]), {"1": None})
+        self.assertEqual(self.printed("mfb", ["1"], official=10), {"1": None})
+
+    def test_reprints_print_the_original_number(self):
+        others = [("Base", "base1", ["2"], 102), ("Gifts", "basep", ["24"], 53)]
+        found = self.printed("cel25cc", ["CC01", "CC08", "CC02"], others=others)
+        self.assertEqual(found["CC01"], "2/102")  # reprint of base1-2
+        self.assertIsNone(found["CC08"])  # of a card whose number says nothing
+        self.assertEqual(found["CC02"], "4/102")  # reprint of base1-4
+
+    def test_reprint_of_a_set_that_is_not_there(self):
+        self.assertEqual(self.printed("cel25cc", ["CC01"]), {"CC01": None})
+
+    def test_alternate_artworks(self):
+        others = [("Six", "xy6", ["92"], 108)]
+        self.assertEqual(self.printed("xya", ["92a", "24a", "1"], others=others), {"92a": "92a/108", "24a": None, "1": None})
+
+    def test_only_english_cards_have_it(self):
+        repository = [series("Koke", [cards_set("Koke", "moss1", {"1": card({"ja": "ペブリット"})}, name={"ja": "コケ"})], asian=True,
+                             name={"ja": "コケ"})]
+        self.assertNotIn("printed", read(repository, ["ja"]).cards[0])
+
+
+class CardLines(unittest.TestCase):
+    def test_stamped(self):
+        stamped = [{"type": "normal", "stamp": ["30th-anniversary"]}]
+        repository = [series("Moss", [
+            cards_set("Moss Hollow", "moss1", {"1": card(variants=stamped), "2": card(variants=[*stamped, {"type": "holo"}]), "3": card()}),
+            cards_set("Party", "cel25", {"1": card()}),
+        ])]
+        self.assertEqual({i: c.get("stamped", False) for i, c in by_id(read(repository)).items()},
+                         {"en/moss1-1": True, "en/moss1-2": False, "en/moss1-3": False, "en/cel25-1": True})
+
+    def test_reprinted(self):
+        twice = card("Pebblit", illustrator="A. Nobody", hp=40, attacks=[{"name": {"en": "Roll"}}])
+        repository = [series("Moss", [
+            cards_set("Moss Hollow", "moss1", {"1": twice, "2": card("Fernling", illustrator="A. Nobody")}),
+            cards_set("Again", "base4", {"1": twice}),
+        ])]
+        self.assertEqual(sorted(i for i, c in by_id(read(repository)).items() if c.get("reprinted")), ["en/base4-1", "en/moss1-1"])
+
+    def test_products_on_several_cards(self):
+        shared = {"1": card(**cardmarket(500)), "2": card(**cardmarket(500)), "3": card(**cardmarket(501))}
+        english = by_id(read([moss(shared)]))
+        self.assertEqual([english[f"en/moss1-{n}"]["references"][0]["id"] for n in "123"], ["500", "500", "501"])
+        asian = {n: {**c, "name": {"ja": "ペブリット"}} for n, c in shared.items()}
+        japanese = by_id(read([series("Koke", [cards_set("Koke", "moss1", asian, name={"ja": "コケ"})], asian=True, name={"ja": "コケ"})], ["ja"]))
+        self.assertNotIn("references", japanese["ja/moss1-1"])
+        self.assertNotIn("references", japanese["ja/moss1-2"])
+        self.assertEqual(japanese["ja/moss1-3"]["references"], [{"source": "cardmarket", "id": "501", "version": "normal"}])
+
+
+class Broken(unittest.TestCase):
+    def test_one_unreadable_card_is_broken_and_not_gone(self):
+        catalog = read([moss({"1": card(), "2": BROKEN})])
+        self.assertEqual([c["id"] for c in catalog.cards], ["en/moss1-1"])
+        self.assertEqual(catalog.broken, ["en/moss1-2"])
+
+    def test_a_set_where_every_card_is_unreadable_is_not_gone(self):
+        """Otherwise the import would take them for removed."""
+        repository = [series("Moss", [cards_set("Moss Hollow", "moss1", {"1": card()}),
+                                      cards_set("Fern Gully", "fern1", {"1": BROKEN, "2": BROKEN})])]
+        self.assertEqual(sorted(read(repository).broken), ["en/fern1-1", "en/fern1-2"])
+
+    def test_more_than_one_percent_unreadable(self):
+        cards = {str(n): card() for n in range(1, 21)}
+        cards.update({str(n): BROKEN for n in range(1, 7)})
+        with self.assertRaisesRegex(Problem, "can't be read"):
+            read([moss(cards)])
+
+    def test_unreadable_set_or_series_file(self):
+        for path in ("data/Moss/Moss Hollow", "data/Moss"):
+            with self.subTest(path), self.assertRaisesRegex(Problem, "whole set or series"):
+                read([moss({"1": card()}), series("Fern", [cards_set("Fern Gully", "fern1", {"1": card()})])],
+                     extra={path + ".ts": "const set: Set = broken()\nexport default set\n"})
+
+    def test_no_cards_in_a_language(self):
+        with self.assertRaisesRegex(Problem, "no cards in ja"):
+            read([moss({"1": card()}), series("Koke", [cards_set("Koke", "koke1", {"1": card({"ko": "x"})})], asian=True)], ["ja"])
+        with self.assertRaises(Problem):
+            read([moss({"1": card()})], ["ja"])
+
+    def test_cut_off_or_wrong_archive(self):
+        data = pack([moss({str(n): card() for n in range(1, 30)})])
+        for bad in (data[:len(data) // 2], b"<html>no</html>", b""):
+            with self.subTest(length=len(bad)), self.assertRaisesRegex(Problem, "No cards were changed"):
+                tcgdex.read(bad, ["en"])
+
+
+class Fetch(unittest.TestCase):
+    def test_conditional_request_uses_the_kept_file(self):
+        data = pack([moss({"1": card()})])
+        web = pretend.PretendWeb({"/cards.tar.gz": data})
+        self.addCleanup(web.close)
+        with tempfile.TemporaryDirectory() as folder:
+            def fetch(dry_run=False):
+                return tcgdex.fetch(Path(folder), dry_run, web.url + "/cards.tar.gz", say=lambda _: None)
+
+            self.assertEqual(fetch(dry_run=True), data)
+            self.assertEqual(list(Path(folder).iterdir()), [])
+            self.assertEqual(fetch(), data)
+            self.assertNotIn("If-None-Match", web.requests[-1][2])
+            self.assertEqual(fetch(), data)
+            self.assertIn("If-None-Match", web.requests[-1][2])
+            web.paths["/cards.tar.gz"] = newer = pack([moss({"1": card(), "2": card()})])
+            self.assertEqual(fetch(), newer)
+            self.assertEqual((Path(folder) / "tcgdex.tar.gz").read_bytes(), newer)
+            web.paths["/cards.tar.gz"] = (404, {}, b"")
+            with self.assertRaisesRegex(Problem, "404"):
+                fetch()
+
+
+if __name__ == "__main__":
+    unittest.main()

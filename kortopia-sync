@@ -1,0 +1,4 @@
+#!/bin/sh
+# Starts the program from a copy of this repository. It needs only Python 3.9 or newer, which comes with Apple's command line tools.
+here=$(cd "$(dirname "$(readlink "$0" || echo "$0")")" && pwd)
+PYTHONPATH="$here" exec python3 -B -m kortopia_sync "$@"
