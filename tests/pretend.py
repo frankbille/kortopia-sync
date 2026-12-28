@@ -1,0 +1,197 @@
+"""Pretend price files, a pretend web and a pretend Kortopia server, all in memory. Everything here is invented."""
+from __future__ import annotations
+
+import datetime
+import email.parser
+import email.policy
+import gzip
+import hashlib
+import json
+import threading
+import urllib.parse
+import warnings
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+KEY = "kpk_pretend"
+
+
+def price_file(day: str, products: dict, version: int = 1, category: int = 51) -> bytes:
+    """As Cardmarket's. `products` is number -> fields, such as {"trend": 1.5, "low": 0.5, "trend-holo": 3}. A field
+    "idCategory" overrides `category`."""
+    lines = [{"idProduct": number, "idCategory": category, "avg": None, "low": None, "trend": None, **fields}
+             for number, fields in products.items()]
+    value = {"version": version, "createdAt": f"{day}T02:41:38+0100", "priceGuides": lines}
+    return json.dumps(value, separators=(",", ":")).encode()
+
+
+class PretendWeb:
+    """A web server on 127.0.0.1. `paths` has path (without the query) -> bytes, or function(handler) -> (status, headers, body),
+    or None to drop the connection. A function finds the request's body in handler.body."""
+
+    def __init__(self, paths: dict = None):
+        warnings.filterwarnings("ignore", "unclosed", ResourceWarning)  # the program keeps its connections open
+        self.paths = dict(paths or {})
+        self.requests = []  # (method, path with query, headers as a dict, body)
+        web = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                web._answer(self)
+
+            do_POST = do_GET
+
+            def log_message(self, *args):
+                pass
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        self._server.handle_error = lambda *args: None  # the other side hung up
+        self.url = f"http://127.0.0.1:{self._server.server_address[1]}"
+        threading.Thread(target=self._server.serve_forever, args=(0.01,), daemon=True).start()
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+    def _answer(self, handler) -> None:
+        handler.body = handler.rfile.read(int(handler.headers.get("Content-Length") or 0))
+        self.requests.append((handler.command, handler.path, dict(handler.headers), handler.body))
+        route = self.paths.get(handler.path.split("?")[0], (404, {}, b""))
+        if isinstance(route, bytes):
+            etag = '"' + hashlib.sha256(route).hexdigest()[:16] + '"'
+            same = handler.headers.get("If-None-Match") == etag
+            answer = (304 if same else 200, {"ETag": etag}, b"" if same else route)
+        else:
+            answer = route(handler) if callable(route) else route
+        if answer is None:
+            handler.close_connection = True
+            return
+        status, headers, body = answer
+        handler.send_response(status)
+        for name, value in {"Content-Length": str(len(body)), **headers}.items():
+            handler.send_header(name, value)
+        handler.end_headers()
+        handler.wfile.write(body)
+        if int(headers.get("Content-Length", len(body))) != len(body):
+            handler.close_connection = True  # cut off
+
+
+class PretendServer:
+    """The Kortopia server's delivery API. Give `url` and KEY to kortopia_sync.server.Server.
+
+    sets, cards: id -> line (a removed one is {"id", "removed": True}). images: (card, size) -> (content, derived).
+    prices: (source, currency, day) -> {(card, version): (market, low)}. deliveries: (kind, query, lines) of every POST.
+    """
+
+    def __init__(self, web: PretendWeb = None):
+        self.web = web or PretendWeb()
+        self.url = self.web.url
+        self.sets, self.cards, self.images, self.prices, self.deliveries = {}, {}, {}, {}, []
+        self._lock = threading.Lock()
+        for kind in ("sets", "cards", "images", "prices"):
+            self.web.paths[f"/api/v1/ingest/{kind}"] = self._route(kind)
+
+    def close(self) -> None:
+        self.web.close()
+
+    def _route(self, kind: str):
+        def answer(handler):
+            if handler.headers.get("Authorization") != "Bearer " + KEY:
+                return _json(401, {"code": "unauthorized"})
+            query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(handler.path).query))
+            with self._lock:
+                if handler.command == "GET":
+                    return self._list(handler, kind)
+                if kind == "images":
+                    return self._images(handler)
+                body = handler.body
+                if handler.headers.get("Content-Encoding") == "gzip":
+                    body = gzip.decompress(body)
+                lines = [json.loads(line) for line in body.splitlines() if line.strip()]
+                self.deliveries.append((kind, query, lines))
+                return self._save(kind, query, lines)
+        return answer
+
+    def _list(self, handler, kind: str):
+        if kind == "images":
+            lines = [{"card": card, "size": size, "sha256": hashlib.sha256(data).hexdigest(), "derived": derived}
+                     for (card, size), (data, derived) in self.images.items()]
+        else:
+            lines = list(getattr(self, kind).values())
+        data = "".join(json.dumps(line) + "\n" for line in lines).encode()
+        if "gzip" in handler.headers.get("Accept-Encoding", ""):
+            return 200, {"Content-Encoding": "gzip"}, gzip.compress(data, 1)
+        return 200, {}, data
+
+    def _save(self, kind: str, query: dict, lines: list):
+        refused, changes, removed, counts = [], {}, 0, {"added": 0, "changed": 0, "unchanged": 0}
+        if kind == "prices":
+            if query["day"] > (datetime.date.today() + datetime.timedelta(days=1)).isoformat():
+                return _json(400, {"code": "invalid"})
+            where = (query["source"], query["currency"], query["day"])
+            old = self.prices.get(where, {})
+        else:
+            old = getattr(self, kind)
+        for number, line in enumerate(lines, 1):
+            if kind == "prices":
+                key, value = (line["card"], line["version"]), (line.get("market"), line.get("low"))
+                code = None if "removed" not in self.cards.get(line["card"], {"removed": True}) else "unknown_card"
+            else:
+                key, value = line["id"], line
+                code = "unknown_set" if kind == "cards" and not line.get("removed") and line.get("set") not in self.sets else None
+            if code:
+                refused.append({"line": number, "id": line.get("card") or line.get("id"), "code": code, "detail": "There is no such thing"})
+                continue
+            if kind != "prices" and line.get("removed"):
+                if key in old and not old[key].get("removed"):
+                    removed += 1
+                    changes[key] = {"id": key, "removed": True}
+                else:
+                    counts["unchanged"] += 1
+                continue
+            counts["added" if key not in old else "unchanged" if old[key] == value else "changed"] += 1
+            changes[key] = value
+        code = None
+        if len(refused) > len(lines) * 0.1 or refused and query.get("strict") == "true":
+            code = "too_many_refused"
+        elif kind != "prices" and removed > int(query.get("allowRemovals", 100)):
+            code = "too_many_removals"
+        if not code:
+            if kind == "prices":
+                self.prices.setdefault(where, {}).update(changes)
+            else:
+                old.update(changes)
+        return _delivery(code, counts, removed, refused)
+
+    def _images(self, handler):
+        head = b"Content-Type: " + handler.headers["Content-Type"].encode() + b"\r\n\r\n"
+        parts = list(email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(head + handler.body).iter_parts())
+        refused, counts, names = [], {"added": 0, "changed": 0, "unchanged": 0}, []
+        for number, part in enumerate(parts, 1):
+            size, card = part.get_param("name", header="content-disposition").split(":", 1)
+            data = part.get_payload(decode=True)
+            names.append((size, card))
+            picture = data.startswith((b"\xff\xd8\xff", b"\x89PNG")) or data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+            if card not in self.cards or self.cards[card].get("removed") or not picture:
+                refused.append({"line": number, "id": card, "code": "not_an_image" if not picture else "unknown_card", "detail": "No"})
+                continue
+            old = self.images.get((card, size))
+            counts["added" if not old else "unchanged" if old[0] == data else "changed"] += 1
+            self.images[card, size] = (data, False)
+            if size == "large" and self.images.get((card, "small"), (None, True))[1]:
+                self.images[card, "small"] = (b"small of " + data, True)
+        self.deliveries.append(("images", {}, names))
+        return _delivery("too_many_refused" if len(refused) > len(parts) * 0.1 else None, counts, 0, refused)
+
+
+def _json(status: int, value: dict):
+    return status, {"Content-Type": "application/json"}, json.dumps(value).encode()
+
+
+def _delivery(code, counts: dict, removed: int, refused: list):
+    if code:
+        counts, removed = dict.fromkeys(counts, 0), 0
+    value = {"saved": not code, **counts, "removed": removed, "refusedCount": len(refused), "refused": refused[:100]}
+    return _json(422 if code else 200, {**value, **({"code": code} if code else {})})
