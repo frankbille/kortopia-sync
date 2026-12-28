@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.DS_Store
+.idea/
+*.iml
+.env
+/data/
+.claude/worktrees/
+.claude/settings.local.json
