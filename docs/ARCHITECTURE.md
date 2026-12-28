@@ -1,0 +1,149 @@
+# How it works
+
+One program in Python with two jobs. It only uses what comes with Python. The server's contract is `docs/API.md` and `api/openapi.yaml` in
+[kortopia-server](https://github.com/frankbille/kortopia-server).
+
+```
+TCGdex's repository  ──> import (Mac) ──> sets, cards with references ──┐
+3 picture sources    ──> import (Mac) ──> pictures ─────────────────────┼──> Kortopia server
+Cardmarket's file    ──> prices (Coolify) ──> prices ───────────────────┘
+                              ^── cards and references, from the server
+```
+
+The two share nothing but the server. A card's **references** say which Cardmarket product each of its versions is. The import works them out and
+delivers them with the card, and the price job reads them back. So the container needs no list of cards, and a new set gets prices as soon as it is imported.
+
+## The files
+
+| File | What it does |
+|---|---|
+| `__main__.py` | The commands, the settings, and what the exit code is |
+| `web.py` | Fetching politely: a few connections, a pause, trying again, backing off |
+| `server.py` | The server's API for delivering |
+| `files.py` | Files that are whole or not there, and the lock |
+| `prices.py` | The daily job: fetch, keep, deliver, and catch up earlier days |
+| `cardmarket.py` | The price file, and what a version costs |
+| `printings.py` | A card's versions, and which product belongs to which. **The price rules** |
+| `literals.py` | Reads the data out of TCGdex's TypeScript files, without running them |
+| `tcgdex.py` | Sets and cards from TCGdex's repository |
+| `pictures.py`, `cardcorpus.json` | Where a card's picture is, and fetching it |
+| `importer.py` | The import: compares with the server, asks before removing, delivers |
+
+The image only has the first seven, without `printings.py`. `.dockerignore` lists them: a new file for the price job must be added there.
+
+## Ids
+
+A set is `en/sv01`, a card `en/sv01-001`, a version `reverse-pokeball`. **Portfolios point at these, so they never change.** They are TCGdex's own, made the way
+TCGdex's server and the app's `Tools/tcgdex.py` make them. For English, all 21,439 card ids and 202 set ids were the same as in the app (December 2026).
+
+A version is `kind-foil-subtype-stamps`, without what is empty. `unlimited`, `blue-border` and the 30th anniversary stamp say nothing and are left out,
+and so is the foil `firework` in Legendary Collection: every reverse card there has it, and TCGdex only began to say so in 2026.
+
+When TCGdex corrects a version's name, the card gets the new one. The import says so ("versions are called something else now"). A copy in a portfolio with the old name then has no price.
+
+## The price rules
+
+The amounts, from Cardmarket's file, in euro:
+
+1. **Market** is the trend. Without one, the average of 30 days, and then the average. **Low** is the lowest. 0 is the same as nothing.
+2. A **reverse** version has the amounts that end in `-holo`, all others have the plain ones. Cardmarket has both kinds in one product.
+3. A pattern, such as `reverse-pokeball`, that has a product of its own uses the plain ones if the `-holo` ones are empty.
+4. The **day** is the one that the file says it was made, not when it was fetched.
+
+Which product, in `printings.py`:
+
+1. **New sets** (`sv`, `me`, `mfb`, `30th`): each version has the product that TCGdex gives it. A product on the card itself is that of its first plain version and its reverse.
+2. **Older sets**: editions and stamps often share one product. Its price goes to **the most ordinary one**, and the others get none. Ordinary is: no special foil, stamp or subtype first,
+   then unlimited before 1st edition, then the one that fits the card's rarity (holo or not).
+3. If only the 1st edition has a product, it is the unlimited one's too, and the price goes to the unlimited one.
+4. **The later EX sets** list their reverse cards as normal or holo with the set's logo. Those are reverse versions here.
+5. **White Flare**: on 36 cards TCGdex has the products of the Poké Ball and the Master Ball the wrong way around. The Poké Ball is the higher product number there.
+   The app sees it by comparing with prices in dollars, which we don't fetch, so the 36 cards are listed.
+6. **Chinese cards get no prices.** TCGdex only gives them the Japanese card's product, and the Chinese card is worth something else.
+7. **Japanese**: when different cards have the same product, one of them is wrong and nobody knows which, so none gets a price. In English it is on purpose
+   (Jungle has one product for the holo and the ordinary card), and it is as in the app.
+
+**A price we aren't sure about is left out.** No price is better than a wrong one.
+
+The rules for English are a port of the app's `TCGdexPriceSource.swift` and `TCGdexOlderPrices.swift`. The app's own code was run on all English cards with the same price file:
+all 32,409 prices were the same, except on the 36 cards above, where our copy of the app had no dollars to compare with. If the app's rules change, change them here too, and add 1 to `RULES` in `prices.py`.
+
+## The price job
+
+In the folder, which is a volume in Coolify:
+
+| | |
+|---|---|
+| `price-files/cardmarket/<day>.json.gz` | Every file there ever was, 1.7 MB each. **Can't be fetched again** |
+| `price-files/cardmarket/not-used/` | Files that weren't as they should be, to look at. Can be deleted |
+| `delivered/cardmarket/<day>.json.gz` | What the server was given for the day, and from what it was made |
+| `fetched.json`, `newest-delivered` | The mark of the last file, and the day that `health` looks at |
+
+1. **Fetch.** Cardmarket is asked for the file only if it is a newer one. It is read all through before it is kept, and is refused when it is cut off, has another shape, an amount that isn't a number, or prices for less than 90 percent as many products as before.
+2. **Work out.** For each kept day, newest first. A day is skipped if nothing it was made from has changed: the file, the references on the server, and `RULES`.
+   So after an import all earlier days are worked out again, with only the differences sent. The earlier days get 20 minutes per run at the most, and the next run goes on.
+3. **Deliver** what is different from `delivered`. A price that is gone has to be said: a line without amounts. If more than 10 percent of the prices would go, nothing is delivered.
+4. The record is written after the server has answered. A run that is stopped in between sends the same again, which changes nothing.
+
+It says when Cardmarket has 20 or more single cards that no card on the server points to and that weren't there a month ago. That is mostly a new set. It isn't a failure.
+
+**When it fails** (exit code 1): the file couldn't be fetched or used, the server couldn't be reached or refused something, the newest file is 3 days old, or the server has no cards or no references. The parts don't stop each other: without a new file, the days we have are still delivered.
+A server without cards is a failure because it is one: somebody has to run the import. The price file is kept all the same, and the prices come for that day later.
+
+## The import
+
+1. **Cards.** The packed TCGdex repository is one file of 15 MB. It is parsed as data and never run. The result is compared with `GET /ingest/cards`, and only the differences are sent.
+2. **Removals.** What the server has and TCGdex doesn't is shown, and you are asked. The same for cards that would lose all their references, as they would lose their prices.
+   Nobody to ask, or more than 10 percent of a language (and more than 20 cards): not done, and the run fails and says how to do it.
+   A card whose file can't be read isn't gone, and neither is its set. If over 1 percent of the files can't be read, or a set's own file, nothing is changed at all.
+3. **Pictures.** The newest sets first, in groups of 90 cards: fetch, keep, deliver. Then the next. A group that is delivered is done, so stopping costs little.
+
+Pictures come from the same three places as in the app, the most trusted first:
+
+| Source | What | Pace |
+|---|---|---|
+| TCGdex | Most of them. WebP in two sizes. Its `index.json` says which exist | 4 at a time, 10 a second |
+| images.pokemontcg.io | Some English sets that TCGdex lacks | 2 at a time, 2 a second |
+| CardCorpus | **Only the pictures listed in `cardcorpus.json`**, which are chosen by hand in the app | 1 a second |
+
+- The last two are PNG and AVIF, and are made into JPEG: PNG is five times as big as needed, and the server can't read AVIF. The server makes their small size.
+- A less trusted source is only used if the better one says that it has nothing. If the better one is busy or away, the card waits for the next run.
+- A source that turns us away or can't be reached for 30 minutes is left alone for the rest of the run, and the run fails at the end.
+- What wasn't there is asked for again after 30 days.
+- A picture is never removed from the server, also when its source no longer has it.
+
+## Left out on purpose
+
+- **TCG Pocket** (a game) and **jumbo** cards, as in the app. Two cards only have a price as jumbo, so they have none here (`mep-Museum`, `svp-500`).
+- **829 cards in simplified Chinese.** They are Taiwanese sets that TCGdex lists a second time, in traditional characters. Mainland China has other sets. 48 cards are left.
+- **`printed`**, what the number on the card reads as, is only made for English. The rules for the other languages aren't known yet.
+- **English names of Asian cards.** TCGdex has none.
+
+## Testing
+
+- `python3 -m unittest`: all rules, with invented cards and pretend servers. The pictures are drawn by the tests. It must also work with Python 3.9, which is `/usr/bin/python3` on a Mac.
+- `scripts/tryout.py <image>`: both jobs against the server's published image, with invented data and sources. It covers what the pretend server can't: that the real one takes what we send.
+- `scripts/check_no_data.py`: looks at every file in the history. It is the first step on GitHub.
+- For trying by hand without the real sources: `KORTOPIA_PRICE_FILE` and `KORTOPIA_CARDS_FILE` are addresses to use in place of Cardmarket's and TCGdex's.
+- After a change to the price rules, compare with the app on real cards, on your own machine, and delete the data afterwards.
+
+Measured on 28 December 2026 with all four languages:
+
+| | Time | Memory | Sent |
+|---|---|---|---|
+| Import, all 42,644 cards, first time | 12 s | 560 MB | 412 sets, 42,644 cards |
+| The same again | 8 s | 560 MB | nothing |
+| Pictures from TCGdex | about 9 a second | | 95 KB per card |
+| Prices, first time (43,952) | 5 s | 84 MB | 32,409 en, 11,543 ja |
+| The same again | 0.7 s | 60 MB | nothing |
+| The container while it waits | | 1 to 3 MB | |
+
+## Pitfalls
+
+- **TCGdex's API is behind its repository**, by days or weeks. The app uses the API, so for a while some cards can have another price or version there.
+- **Cardmarket's numbers are JSON on one line.** The file is read product by product, as all of it as objects takes ten times the memory. The text around the products is checked, so a change of shape is found.
+- **The sync key can't read prices from the server.** `delivered` is the only record of what was sent. If it is lost, the days are sent again, but a wrong old price that no longer exists can't be taken away.
+- **Coolify's scheduled task** is stopped by a new deployment, and it doesn't stop the program when its own timeout runs out. A lock makes sure that two runs never use one folder.
+- **Coolify's proxy** wants a delivery within 60 seconds. Therefore pictures go at most 15 MB at a time.
+- **A server that is restored from a backup** has fewer prices than `delivered` says. Run `prices --again`.
+- **`caffeinate`** keeps a Mac awake during the import, but not with the lid closed. It goes on when the lid opens.

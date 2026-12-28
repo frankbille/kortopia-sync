@@ -1,0 +1,91 @@
+# Decisions
+
+What was chosen for the first version, why, and what was turned down. Looked up on 28 December 2026. Change a decision by changing this file in the same pull request.
+
+## In short
+
+| Question | Choice | The reason in one line |
+|---|---|---|
+| Language | Python, only its own library | It is on the Mac already, the image is small, and there is nothing to update but Python |
+| How it runs | Prices in Coolify, import on the Mac | Prices are small and daily, pictures are big and seldom |
+| Cards from | TCGdex's repository as one file | 1 request, not 43,000 |
+| Prices from | Cardmarket's price file | Free, daily, in euro, and what the app uses |
+| Which product is which version | Worked out by the import, stored on the server as references | The price job then needs no card data |
+| Old price files | All kept, packed | They can't be fetched again, and rules can turn out to be wrong |
+| Storage | Files in a folder | One writer and small amounts: a database would only be more to look after |
+| Watch | A second scheduled task | Coolify tells about failed tasks, but not about an unhealthy container |
+
+## Python and not Kotlin
+
+The owner knows Kotlin, and the server is written in it.
+
+| | Python | Kotlin on the JVM |
+|---|---|---|
+| On the owner's Mac | There already | A JDK, or a bundled one of 40 MB or more |
+| Image | 80 MB, 37 MB to fetch for two platforms | About 200 MB, or a trimmed Java to look after |
+| Memory of the daily job | 84 MB, and 1 to 3 MB while waiting | More: the server's small Java programs begin at about 100 MB |
+| Libraries | None | JSON at least, and a build with Gradle |
+| Rules to share | The app's tools for cards are in Python | None |
+| Wrong types are found | By tests | By the compiler |
+
+Kotlin's compiler is the loss. It would be the better choice if this grows to several times its size. The numbers for Kotlin are estimates and weren't measured.
+
+**Turned down as well:** TypeScript, which could run TCGdex's files, but running what somebody else wrote is just what we don't want. A database. A framework for scheduling: Coolify has one.
+
+## Two jobs in one program
+
+The owner decided this during the first version: prices in Coolify, and the import by hand from the Mac. They share the rules for talking to the server.
+The import works the same without a person: `--allow-removals` replaces the question. So it could be scheduled one day, but not in this image, which only contains the price job.
+
+## The references carry the version
+
+The server stores references without looking at them. We write one line for each version that has a price we are sure about: "the price of `reverse` on this card is that of product 1234".
+All the difficult rules are then in the import, in one file, and the price job only looks up.
+
+**Turned down:** storing TCGdex's raw references and working out the versions in the price job. The job would need rarity, stamps and more for each card, and the image half of the import.
+
+## Prices
+
+- **Only Cardmarket.** Another source is a file like `cardmarket.py`, and a folder of its own beside `price-files/cardmarket`. Nothing more general was built, as nobody knows yet what another source looks like.
+- **TCGdex's API for prices** was turned down: a request per card, and its prices are from the same file.
+- **Chinese cards have no prices**, as the only product known is the Japanese card's.
+- **A failure is a failure.** An empty server ends the price job with an error, since the prices aren't there and somebody must do something.
+
+## Pictures: which other sources there are
+
+The app's three sources have pictures for nearly all English cards, but not for the others (December 2026):
+
+| | Cards | With a picture | Without |
+|---|---|---|---|
+| English | 21,439 | 21,408 | 31 |
+| Japanese | 13,721 | 7,820 | 5,901 |
+| Traditional Chinese | 7,436 | 2,146 | 5,290 |
+| Simplified Chinese | 48 | 0 | 48 |
+
+**No new source is used. The owner chooses.** What was found:
+
+| Source | Would give | Terms | Remark |
+|---|---|---|---|
+| [CardCorpus in bulk](https://huggingface.co/datasets/cardcorpus/pokemon-card-pictures) ([guide](https://pokemon.cardcorpus.com/v1/docs/guide.md)) | Nearly all that is missing in Japanese and Chinese, by its own list | "Shared for research and for identifying cards. No licence to them is granted here." Free, no key. Asks for the bulk download and not to be crawled | **Suggested.** About 4.6 GB for Japanese and Chinese. Many Chinese pictures are small, under 400 pixels wide. New and anonymous. Nobody has checked if its pictures belong to the right cards |
+| [TCGdex](https://tcgdex.dev/faq) | What people add over time | As today | Comes by itself with the next import |
+| [PTCG-CHS-Datasets](https://github.com/duanxr/PTCG-CHS-Datasets) | Simplified Chinese | "Non-commercial, academic, or research purposes" | Has other sets than TCGdex, so the ids would need work |
+| [Limitless](https://limitlesstcg.com/legal) | Japanese | Says nothing about programs | Ask first |
+| [Serebii](https://www.serebii.net) | Japanese | "All Content is © Copyright of Serebii.net" | Ask first |
+| [Scrydex](https://scrydex.com/terms) | Japanese | Unclear, and needs an account | |
+| [pokemon-card.com](https://www.pokemon-card.com/policy.html) | Japanese | Forbidden | Not possible |
+| [PokéWallet](https://www.pokewallet.io/terms-conditions) | | Forbidden without permission | Not possible |
+
+Not looked into, as they turned programs away: asia.pokemon-card.com, Bulbagarden, TCG Collector and tcg.mik.moe.
+
+## GitHub
+
+- **The repository is private**, so the time costs: 2,000 minutes a month are free, and every job counts as at least one. Building and trying out is one job, publishing another, because only that one may write packages.
+- **One image for two platforms, built once.** Only files are copied into the second one, so nothing has to be emulated.
+- **What was tested is what is published.** The publishing job gets the built image and runs no code from the repository.
+- **Repository secrets and not an environment**, and no protection of `main`: a private repository on GitHub's free plan has neither.
+- **The deploy job can't check the result.** The program has no address to ask. The first line of each run says the version.
+
+## Coolify
+
+- **A container that waits, and a scheduled task**, so that Coolify shows each run and tells when one fails. Turned down: cron in the container, which nobody sees fail.
+- **"Docker Compose Empty" and not the repository**, as with the server: nothing has to be built there, and Coolify needs no access to the code.
