@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 # Only what the prices need. The import runs on a Mac, from a copy of the repository.
-FROM --platform=$BUILDPLATFORM python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193 AS build
+FROM --platform=$BUILDPLATFORM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS build
 COPY kortopia_sync /app/kortopia_sync
 RUN python -m compileall -q /app && mkdir /data
 
 # Nothing is run in this part, so one machine can build it for both platforms.
-FROM python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 LABEL org.opencontainers.image.source="https://github.com/frankbille/kortopia-sync" \
       org.opencontainers.image.description="Fills the Kortopia server with prices, once a day"
 COPY --from=build /app /app
