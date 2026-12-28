@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Tries the image and the import against the Kortopia server's published image. All cards, prices and pictures are invented, and so are their sources.
+
+    scripts/tryout.py [image]       ghcr.io/frankbille/kortopia-sync:try if left out
+
+It needs Docker. It makes containers, a network and a volume of its own, and removes them again.
+"""
+import datetime, json, os, secrets, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request, zlib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from http.server import ThreadingHTTPServer  # noqa: E402
+from kortopia_sync import __main__ as program, pictures  # noqa: E402
+from kortopia_sync.importer import Import  # noqa: E402
+from kortopia_sync.server import Server  # noqa: E402
+from tests import pretend, repository  # noqa: E402
+
+IMAGE = sys.argv[1] if len(sys.argv) > 1 else "ghcr.io/frankbille/kortopia-sync:try"
+SERVER_IMAGE = "ghcr.io/frankbille/kortopia-server:latest"
+NAME = "ksync-tryout-" + secrets.token_hex(3)
+TODAY = datetime.date.today()
+YESTERDAY = TODAY - datetime.timedelta(days=1)
+PASSWORD = secrets.token_hex(16)
+
+
+def docker(*args, check=True, **options):
+    done = subprocess.run(["docker", *args], capture_output=True, text=True, **options)
+    if check and done.returncode:
+        sys.exit(f"docker {args[0]} failed: {done.stderr or done.stdout}")
+    return done
+
+
+def sync(*args, code=0, says=()):
+    """Runs a command in the container, as Coolify's scheduled task does."""
+    done = docker("exec", NAME, "kortopia-sync", *args, check=False)
+    text = done.stdout + done.stderr
+    assert done.returncode == code, f"{args} ended with {done.returncode}, not {code}:\n{text}"
+    for part in says:
+        assert part in text, f"{args} didn't say {part!r}:\n{text}"
+    assert KEY not in text, "the key is in the output"
+    return text
+
+
+def call(path, body=None, key=None):
+    request = urllib.request.Request(API + path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
+    if key:
+        request.add_header("Authorization", "Bearer " + key)
+    with urllib.request.urlopen(request, timeout=30) as answer:
+        return json.load(answer)
+
+
+def price(card, version):
+    found = call(f"/cards/{card}/prices", key=ADMIN)["prices"]
+    return next(((p.get("market"), p.get("low"), p["day"]) for p in found if p["version"] == version), None)
+
+
+def picture(shade):
+    """A PNG of 300 x 420, drawn here."""
+    rows = b"".join(b"\0" + bytes((shade, x * 255 // 300, y * 255 // 420)[c] for x in range(300) for c in range(3)) for y in range(420))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 300, 420, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def step(text):
+    print(f"ok  {text}  ({time.monotonic() - START:.0f} s)", flush=True)
+
+
+def cards(more=False):
+    """What the pretend TCGdex has. Later there is one card more."""
+    product = lambda n: {"thirdParty": {"cardmarket": n}}
+    moss = {"1": repository.card("Pebblit", variants=[{"type": "normal", **product(101)}, {"type": "reverse", **product(101)}]),
+            "2": repository.card("Fernling", variants=[{"type": "holo", **product(102)}, {"type": "holo", "stamp": ["staff"], **product(102)}])}
+    if more:
+        moss["3"] = repository.card("Mossback", variants=[{"type": "normal", **product(103)}])
+    both = lambda name: {"ja": name + "リ", "zh-tw": name + "貝"}
+    return repository.pack([
+        repository.series("Hollow", [repository.cards_set("Moss Hollow", "moss1", moss)]),
+        repository.series("H", [repository.cards_set("H1", "H1", {"001": repository.card(both("Pebb"), variants=[{"type": "normal", **product(201)}])},
+                                                     name=both("Moss"))], name=both("Hollow"), asian=True)])
+
+
+def bring_in(folder):
+    """The import, as it runs on a Mac, but with the pretend sources."""
+    said = []
+    options = program.arguments(["import", "--languages", "en,ja,zh-tw"])
+    problems = Import(folder, Server(f"http://localhost:{PORT}", MAC_KEY), ["en", "ja", "zh-tw"], options, say=said.append, ask=lambda q: False).run()
+    assert not problems, (problems, said)
+    return "\n".join(said)
+
+
+def go():
+    global API, PORT, ADMIN, KEY, MAC_KEY
+    docker("network", "create", NAME)
+    docker("run", "--detach", "--name", NAME + "-server", "--network", NAME, "--publish", "127.0.0.1::8080", "--env", "KORTOPIA_ADMIN_USERNAME=keeper",
+           "--env", "KORTOPIA_ADMIN_PASSWORD=" + PASSWORD, SERVER_IMAGE)
+    PORT = docker("port", NAME + "-server", "8080").stdout.split(":")[-1].strip()
+    API = f"http://localhost:{PORT}/api/v1"
+    for _ in range(240):
+        try:
+            call("/server")
+            break
+        except (OSError, urllib.error.URLError):
+            time.sleep(0.25)
+    ADMIN = call("/auth/sign-in", {"login": "keeper", "password": PASSWORD, "device": "tryout"})["key"]
+    KEY, MAC_KEY = (call("/admin/sync-keys", {"name": n}, ADMIN)["key"] for n in ("prices", "mac"))
+    step("the server is up, with two sync keys")
+
+    for name in ("KORTOPIA_SERVER", "KORTOPIA_SYNC_KEY"):
+        assert name in docker("run", "--rm", IMAGE, check=False).stdout, "it didn't say which setting is missing"
+    assert docker("run", "--rm", IMAGE, check=False).returncode == 1
+    docker("run", "--detach", "--name", NAME, "--network", NAME, "--add-host", "host.docker.internal:host-gateway", "--read-only", "--cap-drop", "ALL",
+           "--memory", "256m", "--volume", NAME + ":/data", "--env", "KORTOPIA_SERVER=http://" + NAME + "-server:8080", "--env", "KORTOPIA_SYNC_KEY=" + KEY,
+           "--env", f"KORTOPIA_PRICE_FILE={WEB.url.replace('127.0.0.1', 'host.docker.internal')}/prices.json", IMAGE)
+    assert docker("exec", NAME, "id", "-u").stdout.strip() == "10001"
+    there = docker("exec", NAME, "ls", "/app/kortopia_sync").stdout
+    assert "prices.py" in there and "importer.py" not in there and "cardcorpus" not in there, there
+    step("it refuses to start without its settings, and holds only what the prices need")
+
+    # In the first days the prices are fetched and kept, although there are no cards yet.
+    WEB.paths["/prices.json"] = pretend.price_file(YESTERDAY.isoformat(), {
+        101: {"trend": 0.25, "low": 0.02, "trend-holo": 1.1, "low-holo": 0.4}, 102: {"trend": 4.5, "low": 1, "trend-holo": 99}, 103: {"trend": 7}, 201: {"trend": 3}})
+    sync("health", code=1, says=["No prices have been delivered yet"])
+    sync("prices", code=1, says=["The server has no cards yet"])
+    step("without cards it fails, and keeps the price file")
+
+    with tempfile.TemporaryDirectory() as folder:
+        WEB.paths["/cards.tar.gz"] = cards()
+        WEB.paths["/index.json"] = json.dumps({"en": {"hollow": {"moss1": {"1": ["x"], "2": ["x"]}}}, "ja": {}}).encode()
+        for n in ("1", "2"):
+            for size in ("high", "low"):
+                WEB.paths[f"/en/hollow/moss1/{n}/{size}.webp"] = picture(int(n) * 40 + len(size))
+        assert "4 new cards" in bring_in(Path(folder))
+        assert "0 new cards" in bring_in(Path(folder))
+        card = call("/sets/en/moss1", key=ADMIN)["cards"][0]
+        assert card["name"] == "Pebblit" and set(card["images"]) == {"small", "large"} and card["versions"] == ["normal", "reverse"], card
+        step("the import delivers cards and pictures, and nothing the second time")
+
+        sync("prices", says=["4 prices", "OK"])
+        assert price("en/moss1-1", "normal") == (25, 2, YESTERDAY.isoformat())
+        assert price("en/moss1-1", "reverse") == (110, 40, YESTERDAY.isoformat())
+        assert price("en/moss1-2", "holo") == (450, 100, YESTERDAY.isoformat()) and price("en/moss1-2", "holo-staff") is None
+        assert price("ja/H1-001", "normal") == (300, None, YESTERDAY.isoformat()) and price("zh-tw/H1-001", "normal") is None
+        assert "Sent" not in sync("prices", says=["no newer price file", "OK"])
+        sync("health", says=["OK"])
+        step("the prices of the kept file, each on the right version, and nothing the second time")
+
+        WEB.paths["/prices.json"] = pretend.price_file(TODAY.isoformat(), {101: {"trend": 0.3}, 102: {"trend": 5}, 103: {"trend": 8}, 201: {"trend": 3}, 900: {}})
+        sync("prices", says=["1 no longer have a price", "Cardmarket has 1 single cards", "OK"])
+        assert price("en/moss1-1", "normal") == (30, None, TODAY.isoformat()) and price("en/moss1-1", "reverse")[:2] == (None, None)
+        step("a new day, and a price that is gone")
+
+        WEB.paths["/cards.tar.gz"] = cards(more=True)
+        assert "1 new cards" in bring_in(Path(folder))
+        sync("prices", says=[TODAY.isoformat(), YESTERDAY.isoformat(), "OK"])
+        points = call("/cards/en/moss1-3/prices/history", key=ADMIN)["series"][0]["points"]
+        assert [(p["day"], p["market"]) for p in points] == [(YESTERDAY.isoformat(), 700), (TODAY.isoformat(), 800)], points
+        step("a new card gets its price in the next run, also for the day before")
+
+    whole = WEB.paths["/prices.json"]
+    WEB.paths["/prices.json"] = whole[:len(whole) // 2]
+    sync("prices", code=1, says=["ends in the middle", "The server has the prices of", "FAILED"])
+    WEB.paths["/prices.json"] = (404, {}, b"")
+    sync("prices", code=1, says=["couldn't be fetched"])
+    assert price("en/moss1-1", "normal") == (30, None, TODAY.isoformat())
+    docker("exec", "--env", "KORTOPIA_SYNC_KEY=kpk_wrong", NAME, "kortopia-sync", "health")
+    wrong = docker("exec", "--env", "KORTOPIA_SYNC_KEY=kpk_wrong", NAME, "kortopia-sync", "prices", check=False)
+    assert wrong.returncode == 1 and "doesn't know the key" in wrong.stdout and "kpk_wrong" not in wrong.stdout, wrong
+    step("a broken file, no file and a wrong key fail, and change no prices")
+
+    started = time.monotonic()
+    docker("stop", NAME)
+    assert time.monotonic() - started < 5, "it doesn't stop when it is asked to"
+    docker("start", NAME)
+    sync("health", says=["OK"])
+    step("it stops at once, and what it kept is there afterwards")
+
+
+START = time.monotonic()
+KEY = MAC_KEY = ADMIN = API = PORT = ""
+# The container must be able to reach it, so it listens on all addresses of this machine for the minute that this takes.
+ThreadingHTTPServer.address_family, first = ThreadingHTTPServer.address_family, ThreadingHTTPServer.server_bind
+
+
+def everywhere(self):
+    self.server_address = ("0.0.0.0", self.server_address[1])
+    first(self)
+
+
+ThreadingHTTPServer.server_bind = everywhere
+WEB = pretend.PretendWeb()
+os.environ["KORTOPIA_CARDS_FILE"] = WEB.url + "/cards.tar.gz"
+pictures.SOURCES = {"tcgdex": pictures.Source("tcgdex", WEB.url, 4, 0)}
+pictures.jpeg = lambda content, kind: content  # the server takes PNG, and not every machine can convert it
+try:
+    go()
+    print(f"All of it worked, in {time.monotonic() - START:.0f} seconds")
+except BaseException:
+    for container in (NAME, NAME + "-server"):
+        print(f"--- {container}\n" + "\n".join(docker("logs", "--tail", "30", container, check=False).stdout.splitlines()))
+    raise
+finally:
+    docker("rm", "--force", "--volumes", NAME, NAME + "-server", check=False)
+    docker("volume", "rm", NAME, check=False)
+    docker("network", "rm", NAME, check=False)

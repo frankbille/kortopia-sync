@@ -1,0 +1,10 @@
+*
+!container
+!kortopia_sync/__init__.py
+!kortopia_sync/__main__.py
+!kortopia_sync/cardmarket.py
+!kortopia_sync/files.py
+!kortopia_sync/prices.py
+!kortopia_sync/problem.py
+!kortopia_sync/server.py
+!kortopia_sync/web.py

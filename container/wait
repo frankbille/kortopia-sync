@@ -1,0 +1,9 @@
+#!/bin/sh
+# The container does nothing by itself. Coolify's scheduled task runs `kortopia-sync prices` in it once a day.
+for name in KORTOPIA_SERVER KORTOPIA_SYNC_KEY; do
+  eval "[ -n \"\$$name\" ]" || { echo "The setting $name is missing."; missing=yes; }
+done
+[ -z "$missing" ] || exit 1
+echo "kortopia-sync $KORTOPIA_VERSION is ready, and waits for a scheduled task to run: kortopia-sync prices"
+trap 'exit 0' TERM INT
+while :; do sleep 86400 & wait $!; done

@@ -1,0 +1,19 @@
+# For Coolify: paste this as "Docker Compose Empty", see README.md. It is the daily job for the prices. The import runs on a Mac.
+# The container only waits. Two scheduled tasks in Coolify do the work: `kortopia-sync prices` and `kortopia-sync health`.
+
+services:
+  sync:
+    image: ghcr.io/frankbille/kortopia-sync:${KORTOPIA_SYNC_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      KORTOPIA_SERVER: ${KORTOPIA_SERVER:?}
+      KORTOPIA_SYNC_KEY: ${KORTOPIA_SYNC_KEY:?}
+    volumes:
+      - prices:/data
+    read_only: true
+    mem_limit: 256m # it waits with 1 MB, and used 84 at the most
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  prices: # the kept price files, which can't be fetched again: back it up
