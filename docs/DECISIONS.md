@@ -23,7 +23,7 @@ The owner knows Kotlin, and the server is written in it.
 |---|---|---|
 | On the owner's Mac | There already | A JDK, or a bundled one of 40 MB or more |
 | Image | 80 MB, 37 MB to fetch for two platforms | About 200 MB, or a trimmed Java to look after |
-| Memory of the daily job | 84 MB, and 1 to 3 MB while waiting | More: the server's small Java programs begin at about 100 MB |
+| Memory of the daily job | 96 MB at most, and 1 to 3 MB while waiting | More: the server's small Java programs begin at about 100 MB |
 | Libraries | None | JSON at least, and a build with Gradle |
 | Rules to share | The app's tools for cards are in Python | None |
 | Wrong types are found | By tests | By the compiler |
@@ -49,7 +49,7 @@ All the difficult rules are then in the import, in one file, and the price job o
 - **Only Cardmarket.** Another source is a file like `cardmarket.py`, and a folder of its own beside `price-files/cardmarket`. Nothing more general was built, as nobody knows yet what another source looks like.
 - **TCGdex's API for prices** was turned down: a request per card, and its prices are from the same file.
 - **Chinese cards have no prices**, as the only product known is the Japanese card's.
-- **A failure is a failure.** An empty server ends the price job with an error, since the prices aren't there and somebody must do something.
+- **A failure is a failure.** An empty server, or a file with a price for none of its cards, ends the price job with an error, since the prices aren't there and somebody must do something.
 
 ## Pictures: which other sources there are
 
@@ -79,10 +79,10 @@ Not looked into, as they turned programs away: asia.pokemon-card.com, Bulbagarde
 
 ## GitHub
 
-- **The repository is private**, so the time costs: 2,000 minutes a month are free, and every job counts as at least one. Building and trying out is one job, publishing another, because only that one may write packages.
-- **One image for two platforms, built once.** Only files are copied into the second one, so nothing has to be emulated.
+- **The code and the image are public, the content isn't.** The image holds only the price job. Coolify then needs no login to fetch it, and GitHub's machines are free.
+- **The tests run on Linux and on a Mac**, as the import runs there, with Apple's Python 3.9. The image is built and tried on both platforms.
 - **What was tested is what is published.** The publishing job gets the built image and runs no code from the repository.
-- **Repository secrets and not an environment**, and no protection of `main`: a private repository on GitHub's free plan has neither.
+- **The secrets for deploying are in the environment `production`**, which only `main` can use, as with the server.
 - **The deploy job can't check the result.** The program has no address to ask. The first line of each run says the version.
 
 ## Coolify

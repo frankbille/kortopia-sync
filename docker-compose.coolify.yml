@@ -11,7 +11,7 @@ services:
     volumes:
       - prices:/data
     read_only: true
-    mem_limit: 256m # it waits with 1 MB, and used 84 at the most
+    mem_limit: 256m # it waits with 1 MB, and used 96 at the most
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 

@@ -7,7 +7,7 @@ Fills the [Kortopia server](https://github.com/frankbille/kortopia-server) with 
 | `kortopia-sync prices` | Fetches Cardmarket's price file, keeps it, and delivers what the cards cost | In Coolify, in a container of 80 MB | Every day, by itself |
 | `kortopia-sync import` | Sets, cards and pictures in English, Japanese and Chinese | On your Mac | By hand, when a new set is out |
 
-**This is only the program.** It holds no cards, prices or pictures, and none may ever be added, although the repository is private.
+**This is only the program.** It holds no cards, prices or pictures, and none may ever be added. They belong to others.
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works, the price rules, and known pitfalls.
 - [docs/DECISIONS.md](docs/DECISIONS.md): what was chosen and why, and other sources of pictures to choose from.
@@ -21,7 +21,7 @@ Nothing else is installed. (On Linux it works too, with ImageMagick for some of 
 
 **Once:**
 
-1. Get the program: `git clone git@github.com:frankbille/kortopia-sync.git` and `cd kortopia-sync`.
+1. Get the program: `git clone https://github.com/frankbille/kortopia-sync.git` and `cd kortopia-sync`.
 2. Make a sync key on the server just for this Mac, see "make a key" in the server's README. It starts with `kpk_`.
 3. Save the key in the keychain. It asks for the key, so that it doesn't end up in your shell's history:
 
@@ -48,7 +48,7 @@ The first time takes **2 to 3 hours**, nearly all of it for pictures. It fetches
 The next time, only what is new is fetched and sent: without anything new that is about 15 seconds.
 
 - **You can stop it** with Ctrl-C, close the lid or lose the connection. It waits up to 2 hours for a connection, and otherwise goes on where it was when you start it again.
-- **Before anything is removed** it shows what, and asks. More than a tenth of a language is refused, as something is then probably wrong at the source.
+- **Before a card is removed, or loses a version or its price,** it shows what, and asks. More than a tenth of a language is refused, as something is then probably wrong at the source.
 - It ends with `OK`, or with `FAILED:` and what went wrong. What could be delivered was delivered.
 
 | Option | What it does |
@@ -57,7 +57,7 @@ The next time, only what is new is fetched and sent: without anything new that i
 | `--only cards`, `--only pictures` | Only the one half |
 | `--set en/sv01` | Only this set. Capitals count |
 | `--languages en,ja` | Only these |
-| `--allow-removals 12` | Removes up to so many without asking, also when it is more than a tenth |
+| `--allow-removals 12` | Lets up to so many cards be removed or lose something without asking, also when it is more than a tenth |
 | `--again` | Compares every picture, also those that the server has and this Mac doesn't |
 
 Everything is kept in `~/Library/Application Support/kortopia-sync`. It can be deleted: then it is fetched again. Delete `pictures` in it to get only the space back.
@@ -66,13 +66,10 @@ Everything is kept in `~/Library/Application Support/kortopia-sync`. It can be d
 
 You need the server running, the cards imported, and a **second** sync key, so that each can be withdrawn alone.
 
-1. **Let Coolify fetch the image, which is private.** On GitHub: Settings > Developer settings > Personal access tokens > **Tokens (classic)**, with only `read:packages`.
-   The newer "fine-grained" tokens don't work for this. In Coolify: Servers > your server > **Registries**, and add `ghcr.io` with your GitHub name and that token.
-   When the token expires, updates fail but what runs goes on.
-2. **+ New**, then **Docker Compose Empty**. Paste [docker-compose.coolify.yml](docker-compose.coolify.yml).
-3. **Environment variables**: `KORTOPIA_SERVER`, such as `https://cards.example.org`, and `KORTOPIA_SYNC_KEY`. It needs no domain.
-4. **Deploy**. The service shows as unhealthy until the first prices are delivered.
-5. **Scheduled Tasks**, two of them, both with the container `sync`:
+1. **+ New**, then **Docker Compose Empty**. Paste [docker-compose.coolify.yml](docker-compose.coolify.yml).
+2. **Environment variables**: `KORTOPIA_SERVER`, such as `https://cards.example.org`, and `KORTOPIA_SYNC_KEY`. It needs no domain.
+3. **Deploy**. The service shows as unhealthy until the first prices are delivered.
+4. **Scheduled Tasks**, two of them, both with the container `sync`:
 
    | Name | Command | Frequency | Timeout |
    |---|---|---|---|
@@ -80,9 +77,9 @@ You need the server running, the cards imported, and a **second** sync key, so t
    | Health | `kortopia-sync health` | `0 12 * * *` | `300` |
 
    The frequency is in the server's time zone. Cardmarket makes the file during the night. The second task is the watch: it fails when no new prices have come for 3 days, whatever the reason.
-6. **Execute now** on Prices. It takes some seconds, and its output ends with `OK`. Then the same on Health.
-7. **Notifications**: turn on the ones for a failed scheduled task and for resource status changes.
-8. **Backup**: see below.
+5. **Execute now** on Prices. It takes some seconds, and its output ends with `OK`. Then the same on Health.
+6. **Notifications**: turn on the ones for a failed scheduled task and for resource status changes.
+7. **Backup**: see below.
 
 What tells you nothing: Coolify itself being down. And Coolify turns a task off when it has failed 10 times in a row, so look at it when the first message comes.
 
@@ -90,12 +87,13 @@ To stay on one version, set `KORTOPIA_SYNC_VERSION` to a tag such as `sha-012345
 
 ### Update by itself
 
-When a change reaches `main`, the tests have passed and the image is published, the last job in [build.yml](.github/workflows/build.yml) asks Coolify to fetch `latest`. Until it is set up, it is skipped with a notice.
+When a change reaches `main`, the tests have passed and the image is published, the last job in [build.yml](.github/workflows/build.yml) asks Coolify to fetch `latest`. Until it is set up, the job only says that it isn't.
 
 1. **Coolify, Settings > Advanced**: turn on **API access**.
 2. **Coolify, Keys & Tokens > API Tokens**: a token with only the permission `deploy`, and access to only this service.
 3. **Coolify, the service's Webhooks**: copy the **Deploy Webhook (auth required)**.
-4. **GitHub, this repository's Settings > Secrets and variables > Actions**: two repository **secrets**, `COOLIFY_DEPLOY_URL` with the whole webhook and `COOLIFY_TOKEN` with the token.
+4. **GitHub, Settings > Environments > `production`**, which only the branch `main` may deploy to: two **secrets**, `COOLIFY_DEPLOY_URL` with the whole webhook and `COOLIFY_TOKEN` with the token.
+   Not variables: the logs of a public repository can be read by anybody.
 
 GitHub only learns that Coolify took the request. The first line of the next run says which version it was.
 An update stops a price run that is going on. That does no harm: the next one delivers what is missing.
@@ -126,7 +124,7 @@ In Coolify, write such a command in the service's **Terminal**.
 
 ## Backup
 
-**The price files are the only thing here that can't be fetched again**, as Cardmarket only has today's. They take about 600 MB a year.
+**The price files are the only thing here that can't be fetched again**, as Cardmarket only has today's. They take about 700 MB a year.
 
 In Coolify: the service's **Backups > Add backup > Storage backup**, for the volume `prices`, to a place that isn't the same machine. Once a week is enough.
 **When you delete the service, Coolify deletes the volume too unless you clear that box.**
@@ -144,7 +142,7 @@ docker run --rm -v <volume>:/data -v "$PWD":/backup alpine:3 tar -C /data -xf /b
 ```
 
 Restore all of the volume, not only `price-files`: `delivered` is how the program knows which old prices to take away.
-If you restore the *server* from a backup, run `kortopia-sync prices --again` for the days since the backup, and the import once. Both see by themselves what else is missing.
+If you restore the *server* from a backup, run `kortopia-sync prices --again` from the day of the backup until today, and the import once.
 
 ## Work on it
 

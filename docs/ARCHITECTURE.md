@@ -39,7 +39,7 @@ TCGdex's server and the app's `Tools/tcgdex.py` make them. For English, all 21,4
 A version is `kind-foil-subtype-stamps`, without what is empty. `unlimited`, `blue-border` and the 30th anniversary stamp say nothing and are left out,
 and so is the foil `firework` in Legendary Collection: every reverse card there has it, and TCGdex only began to say so in 2026.
 
-When TCGdex corrects a version's name, the card gets the new one. The import says so ("versions are called something else now"). A copy in a portfolio with the old name then has no price.
+When TCGdex corrects a version's name, the import asks before the card gets the new one, as a copy in a portfolio with the old name then has no price.
 
 ## The price rules
 
@@ -47,7 +47,8 @@ The amounts, from Cardmarket's file, in euro:
 
 1. **Market** is the trend. Without one, the average of 30 days, and then the average. **Low** is the lowest. 0 is the same as nothing.
 2. A **reverse** version has the amounts that end in `-holo`, all others have the plain ones. Cardmarket has both kinds in one product.
-3. A pattern, such as `reverse-pokeball`, that has a product of its own uses the plain ones if the `-holo` ones are empty.
+3. A pattern, such as `reverse-pokeball`, that has a product of its own uses the plain ones if the `-holo` ones are empty. Only the patterns listed in `cardmarket.py`:
+   a stamp, such as `reverse-staff`, may only have the ordinary card's product, and would get its price. A new pattern gets no such price until it is added.
 4. The **day** is the one that the file says it was made, not when it was fetched.
 
 Which product, in `printings.py`:
@@ -77,13 +78,17 @@ In the folder, which is a volume in Coolify:
 | `price-files/cardmarket/<day>.json.gz` | Every file there ever was, 1.7 MB each. **Can't be fetched again** |
 | `price-files/cardmarket/not-used/` | Files that weren't as they should be, to look at. Can be deleted |
 | `delivered/cardmarket/<day>.json.gz` | What the server was given for the day, and from what it was made |
+| `delivered/cardmarket/given.json.gz` | Every price there ever was, and whether the server may still show it |
 | `fetched.json`, `newest-delivered` | The mark of the last file, and the day that `health` looks at |
 
 1. **Fetch.** Cardmarket is asked for the file only if it is a newer one. It is read all through before it is kept, and is refused when it is cut off, has another shape, an amount that isn't a number, or prices for less than 90 percent as many products as before.
 2. **Work out.** For each kept day, newest first. A day is skipped if nothing it was made from has changed: the file, the references on the server, and `RULES`.
    So after an import all earlier days are worked out again, with only the differences sent. The earlier days get 20 minutes per run at the most, and the next run goes on.
-3. **Deliver** what is different from `delivered`. A price that is gone has to be said: a line without amounts. If more than 10 percent of the prices would go, nothing is delivered.
-4. The record is written after the server has answered. A run that is stopped in between sends the same again, which changes nothing.
+3. **Deliver** what is different from `delivered`. If more than 10 percent of the prices would go, nothing is delivered.
+4. **Take away what is gone.** The server shows the newest day that a version has, however old. So a price that is gone has to be said, as a line without amounts on the newest day:
+   - compared with every price there ever was (`given.json.gz`), not only with the day before. A card that was removed and comes back would otherwise show its old price;
+   - before an earlier day is delivered, for what has a price then and none today. Otherwise the old price would be shown as today's.
+5. What is about to be sent is written down first, as `unsure`. A run that is stopped then still knows what the server may have.
 
 It says when Cardmarket has 20 or more single cards that no card on the server points to and that weren't there a month ago. That is mostly a new set. It isn't a failure.
 
@@ -93,9 +98,9 @@ A server without cards is a failure because it is one: somebody has to run the i
 ## The import
 
 1. **Cards.** The packed TCGdex repository is one file of 15 MB. It is parsed as data and never run. The result is compared with `GET /ingest/cards`, and only the differences are sent.
-2. **Removals.** What the server has and TCGdex doesn't is shown, and you are asked. The same for cards that would lose all their references, as they would lose their prices.
-   Nobody to ask, or more than 10 percent of a language (and more than 20 cards): not done, and the run fails and says how to do it.
-   A card whose file can't be read isn't gone, and neither is its set. If over 1 percent of the files can't be read, or a set's own file, nothing is changed at all.
+2. **Removals.** What the server has and TCGdex doesn't is shown, and you are asked. The same for cards that would lose a version, or the product of a version: a copy in a portfolio would lose its price.
+   If you say no, those cards stay just as they are, and the rest is delivered. Nobody to ask, or more than 10 percent of a language (and more than 20 cards): not done, and the run fails and says how to do it.
+   A card whose file can't be read isn't gone, and neither is its set. It keeps its place among the others, and its product still counts as taken. If over 1 percent of the files can't be read, or a set's own file, nothing is changed at all.
 3. **Pictures.** The newest sets first, in groups of 90 cards: fetch, keep, deliver. Then the next. A group that is delivered is done, so stopping costs little.
 
 Pictures come from the same three places as in the app, the most trusted first:
@@ -110,6 +115,8 @@ Pictures come from the same three places as in the app, the most trusted first:
 - A less trusted source is only used if the better one says that it has nothing. If the better one is busy or away, the card waits for the next run.
 - A source that turns us away or can't be reached for 30 minutes is left alone for the rest of the run, and the run fails at the end.
 - What wasn't there is asked for again after 30 days.
+- If TCGdex's list has less than 90 percent as many pictures as last time, no pictures are changed: the less trusted sources would take over. What we got from TCGdex once stays the first choice, also when the list forgets it.
+- When a new large picture comes without a small one and the server has an old small one, we make the small one and send it too. The server only makes one if it never got any.
 - A picture is never removed from the server, also when its source no longer has it.
 
 ## Left out on purpose
@@ -134,16 +141,17 @@ Measured on 28 December 2026 with all four languages:
 | Import, all 42,644 cards, first time | 12 s | 560 MB | 412 sets, 42,644 cards |
 | The same again | 8 s | 560 MB | nothing |
 | Pictures from TCGdex | about 9 a second | | 95 KB per card |
-| Prices, first time (43,952) | 5 s | 84 MB | 32,409 en, 11,543 ja |
-| The same again | 0.7 s | 60 MB | nothing |
+| Prices, first time (43,952) | 5 s | 96 MB | 32,409 en, 11,543 ja |
+| The same again | 0.7 s | 74 MB | nothing |
 | The container while it waits | | 1 to 3 MB | |
 
 ## Pitfalls
 
 - **TCGdex's API is behind its repository**, by days or weeks. The app uses the API, so for a while some cards can have another price or version there.
 - **Cardmarket's numbers are JSON on one line.** The file is read product by product, as all of it as objects takes ten times the memory. The text around the products is checked, so a change of shape is found.
-- **The sync key can't read prices from the server.** `delivered` is the only record of what was sent. If it is lost, the days are sent again, but a wrong old price that no longer exists can't be taken away.
+- **The sync key can't read prices from the server.** `delivered` is the only record of what was sent. If all of it is lost, the days are sent again, but an old price that no longer exists can't be taken away.
 - **Coolify's scheduled task** is stopped by a new deployment, and it doesn't stop the program when its own timeout runs out. A lock makes sure that two runs never use one folder.
 - **Coolify's proxy** wants a delivery within 60 seconds. Therefore pictures go at most 15 MB at a time.
-- **A server that is restored from a backup** has fewer prices than `delivered` says. Run `prices --again`.
+- **A server that is restored from a backup** has fewer prices than `delivered` says, and nothing here can see that. Run `prices --again` for the days since the backup. Another server's address is seen: everything is then delivered again.
+- **More than a tenth refused** by the server means that it saved nothing of a delivery. The import then sends it again without the lines that were refused, if it was told all of them.
 - **`caffeinate`** keeps a Mac awake during the import, but not with the lid closed. It goes on when the lid opens.
