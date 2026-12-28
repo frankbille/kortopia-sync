@@ -11,6 +11,11 @@ URL = "https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide
 SINGLE_CARDS = 51  # idCategory. The others are boxes, sleeves...
 LATER_EX = re.compile(r"en/ex\d")  # see `printings`
 
+# A reverse card with one of these patterns mostly has a product of its own. Only patterns: the name of a version looks the same with a stamp, such as
+# reverse-staff, and that one may only have the product of the ordinary card. So `professor-program` isn't here, as it is a stamp as well.
+FOILS = re.compile(r"reverse-(pokeball|masterball|greatball|loveball|quickball|duskball|friendball|energy|team-rocket|league|player-reward|cosmos|cracked-ice"
+                   r"|firework|tinsel|crosshatch|galaxy|glitter|mirror|rainbow|gold|starlight)(-|$)")
+
 HEAD = re.compile(rb'\s*\{"version":(\d+),"createdAt":"([^"]+)","priceGuides":\[')
 PRODUCT = re.compile(rb"\{[^{}]*\}")
 
@@ -109,9 +114,8 @@ def prices(card: str, versions: Iterable[str], references: Iterable[tuple], prod
         amounts = product.plain
         if is_reverse(card, version, versions):
             amounts = product.reverse
-            # A pattern such as reverse-pokeball mostly has a product of its own, and sometimes its price is in the plain fields. Not when
-            # another version has the same product: then those are that one's.
-            if amounts.market is None and version.startswith("reverse-") and all(n != number for v, n in references if v != version):
+            # The price of such a product is sometimes in the plain fields. Not when another version has the same product: then those are that one's.
+            if amounts.market is None and FOILS.match(version) and all(n != number for v, n in references if v != version):
                 amounts = product.plain
         if amounts != (None, None):
             result[version] = amounts

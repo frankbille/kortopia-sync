@@ -3,7 +3,8 @@
 Which product belongs to which version is on the server already, as the cards' references. In the folder:
 
     price-files/cardmarket/2030-06-15.json.gz   The file as it came. The only thing here that can't be fetched again
-    delivered/cardmarket/2030-06-15.json.gz     What the server was told about that day, to see what is new and what is gone
+    delivered/cardmarket/2030-06-15.json.gz     What the server was given for that day, to see what is new and what is gone
+    delivered/cardmarket/given.json.gz          Every price there ever was, so that an old one is never left behind
     price-files/cardmarket/not-used/            Files that looked wrong. If they were right after all, they are still here
     fetched.json                                So that a file we have isn't fetched again
 """
@@ -34,7 +35,9 @@ SHRINKS = 0.9  # A file, or a day's prices, with less than this part of the one 
 CATCHING_UP = 20 * 60  # Seconds for earlier days in one run. The rest are done in the next ones.
 NEW_CARDS_DAYS = 30
 MANY_NEW_CARDS = 20
-DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}\.")
+GIVEN = "given.json.gz"
+NOTHING = (None, None)
 
 
 class Card(NamedTuple):
@@ -51,6 +54,9 @@ class Prices:
         self.site, self.path = Site(f"{parts.scheme}://{parts.netloc}"), parts.path
         self.fetched: Optional[bytes] = None  # in a dry run, the file that isn't kept
         self.problems: list = []
+        self.address = server.site.address
+        self.newest = ""  # the last day the server has prices of, or is about to get
+        self.given: dict = {}  # "card\tversion" -> whether the server may show a price for it
 
     def run(self, again: Optional[tuple] = None) -> list:
         """What went wrong. `again` is the first and last day to send once more, whatever was sent before."""
@@ -129,9 +135,10 @@ class Prices:
         cards, there = self._cards()
         references = hashlib.sha256(json.dumps([RULES, sorted(cards.items())]).encode()).hexdigest()
 
+        self._read_given(days)
         started, waiting = time.monotonic(), 0
         for day in days:
-            record = files.read_json(self.delivered / f"{day}.json.gz", {})
+            record = self._read_record(day)
             forced = bool(again and again[0] <= day <= again[1])
             made_from = f"{references}-{self._checksum(day)}"
             if again and not forced or not forced and record.get("from") == made_from:
@@ -140,6 +147,7 @@ class Prices:
                 waiting += 1
                 continue
             self._deliver_day(day, days, cards, there, made_from, record, forced)
+        self._take_away_leftovers(there)
         if waiting:
             self.say(f"{waiting} earlier days are still to be worked out again. The next run goes on with them.")
         if not again:
@@ -176,40 +184,102 @@ class Prices:
         try:
             products = cardmarket.read(self._data(day), wanted).products
         except (cardmarket.Strange, Problem) as e:
-            self.problems.append(f"The kept price file of {day} can't be used ({e}). Put it back from the backup, or remove it")
+            self.problems.append(f"The kept price file of {day} can't be used ({e}). Put it back from the backup. Without one, remove it: the server keeps "
+                                 "what it has of that day")
             return
         new = {f"{card}\t{version}": list(amounts) for card, (versions, refs) in cards.items()
                for version, amounts in cardmarket.prices(card, versions, refs, products).items()}
+        if not new and day == days[0]:
+            raise Problem(f"None of the {len(wanted):,} products that the server's cards point to has a price in the file of {day}, so nothing was delivered")
 
-        old = record.get("prices")
-        before = old
-        if before is None and day == days[0]:
-            # A price that isn't mentioned stays on the server, so what the day before had and this one hasn't must be said.
-            before = next((r["prices"] for d in days[1:] if (r := files.read_json(self.delivered / f"{d}.json.gz", {})).get("prices")), None)
-        before = before or {}
-        gone = [key for key in before if key not in new and before[key] != [None, None] and key.split("\t")[0] in there]
-        if len(gone) > max(100, len(before) * (1 - SHRINKS)) and not self.trust:
-            raise Problem(f"{len(gone):,} of {len(before):,} prices would be gone on {day}, so nothing was delivered. Something is wrong with the price "
+        old, unsure = record.get("prices", {}), set(record.get("unsure", ()))
+        newest = day == self.newest
+        had = {*old, *unsure, *(key for key, shown in self.given.items() if shown and newest)}
+        gone = {key for key in had if key not in new and _card(key) in there}
+        if len(gone) > max(100, len(had) * (1 - SHRINKS)) and not self.trust:
+            raise Problem(f"{len(gone):,} of {len(had):,} prices would be gone on {day}, so nothing was delivered. Something is wrong with the price "
                           "file or the cards' references. If it is right after all, run again with --trust")
-        lines = {key: amounts for key, amounts in new.items() if forced or old is None or old.get(key) != amounts}
-        lines.update({key: [None, None] for key in gone})
+        lines = {key: amounts for key, amounts in new.items() if forced or key in unsure or old.get(key) != amounts}
         if self.dry_run:
             self.say(f"{day}: would deliver {len(lines):,} of {len(new):,} prices, and take {len(gone):,} away.")
             return
-        if lines:
-            result = self.server.deliver_prices(cardmarket.SOURCE, cardmarket.CURRENCY, day, map(_line, lines.items()))
-            if result.refused_count:
-                raise Problem(f"The server didn't take {result.refused_count:,} of the prices of {day}, such as "
-                              + "; ".join(f"{r.get('id')}: {r.get('detail')}" for r in result.refused[:3]) + ". The next run tries again")
+        if forced or not record and not newest:  # Nobody knows what the server has of that day, so it is told about every price there ever was.
+            gone |= {key for key in self.given if key not in new and _card(key) in there}
+        # The newest day a price has is what the server shows, however old it is. So what has no price today must be known as that before an earlier
+        # day is delivered.
+        if not newest:
+            self._take_away({key for key in new if key not in self.given})
+        if lines or gone:
+            # Written before it is sent: if the run is stopped now, the next one knows what the server may have.
+            files.write_json(self._record(day), {"server": self.address, "prices": old, "unsure": sorted(unsure | lines.keys())})
+            if newest:
+                self.given.update(dict.fromkeys(lines, True))
+                self._save_given()
+            result = self._send(day, {**lines, **dict.fromkeys(gone, NOTHING)})
             languages: dict = {}
             for key in new:
                 language = key.split("/")[0]
                 languages[language] = languages.get(language, 0) + 1
             self.say(f"{day}: {len(new):,} prices ({', '.join(f'{n:,} {l}' for l, n in sorted(languages.items()))}). Sent {len(lines):,}: {result.added:,} new, "
                      f"{result.changed:,} changed, {result.unchanged:,} as they were" + (f", {len(gone):,} no longer have a price." if gone else "."))
-        files.write_json(self.delivered / f"{day}.json.gz", {"from": made_from, "prices": new})
+        files.write_json(self._record(day), {"server": self.address, "from": made_from, "prices": new})
+        if newest and gone:
+            self.given.update(dict.fromkeys(gone, False))
+            self._save_given()
         if day == days[0]:
             files.write(self.folder / "newest-delivered", day.encode())
+
+    def _send(self, day: str, lines: dict):
+        result = self.server.deliver_prices(cardmarket.SOURCE, cardmarket.CURRENCY, day, map(_line, lines.items()))
+        if result.refused_count:
+            raise Problem(f"The server didn't take {result.refused_count:,} of the prices of {day}, such as "
+                          + "; ".join(f"{r.get('id')}: {r.get('detail')}" for r in result.refused[:3]) + ". The next run tries again")
+        return result
+
+    def _take_away(self, keys: set) -> None:
+        """Says that these have no price on the newest day."""
+        if keys:
+            self._send(self.newest, dict.fromkeys(keys, NOTHING))
+            self.given.update(dict.fromkeys(keys, False))
+            self._save_given()
+
+    def _take_away_leftovers(self, there: set) -> None:
+        """A card that was removed and has come back shows its old price again, also when it no longer should have one."""
+        record = self._read_record(self.newest)
+        if "from" not in record:
+            return
+        left = {key for key, shown in self.given.items() if shown and key not in record["prices"] and _card(key) in there}
+        if left and not self.dry_run:
+            self._take_away(left)
+            self.say(f"Took away {len(left):,} old prices that no longer hold.")
+
+    # What the server was given -------------------------------------------------------------------------------------
+
+    def _record(self, day: str) -> Path:
+        return self.delivered / f"{day}.json.gz"
+
+    def _read_record(self, day: str) -> dict:
+        """"prices" is what the server has of a day, and "unsure" what it may have. What another server was given only tells what this one may have."""
+        record = files.read_json(self._record(day), {})
+        if record and record.get("server") != self.address:
+            return {"prices": {}, "unsure": [*record.get("prices", {}), *record.get("unsure", ())]}
+        return record
+
+    def _read_given(self, days: list) -> None:
+        """Every price there ever was, and whether the server may still show it. The sync key can't read prices, so this is the only way to know."""
+        recorded = sorted(p.name[:10] for p in self.delivered.glob("*.json.gz") if DAY.match(p.name))
+        self.newest = max([days[0], *recorded])
+        about = files.read_json(self.delivered / GIVEN, {})
+        self.given = about.get("given", {})
+        if not about:
+            for day in recorded:
+                record = self._read_record(day)
+                self.given.update(dict.fromkeys([*record.get("prices", {}), *record.get("unsure", ())], True))
+        elif about.get("server") != self.address:
+            self.given = dict.fromkeys(self.given, True)
+
+    def _save_given(self) -> None:
+        files.write_json(self.delivered / GIVEN, {"server": self.address, "given": self.given})
 
     # What the owner should know ---------------------------------------------------------------------------------------
 
@@ -233,6 +303,10 @@ class Prices:
             raise Problem(f"The newest price file is of {newest}, {age} days ago")
         if not self.dry_run:
             self.say(f"The server has the prices of {newest}.")
+
+
+def _card(key: str) -> str:
+    return key.split("\t")[0]
 
 
 def _line(item: tuple) -> dict:

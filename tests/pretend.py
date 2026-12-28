@@ -89,12 +89,19 @@ class PretendServer:
         self.web = web or PretendWeb()
         self.url = self.web.url
         self.sets, self.cards, self.images, self.prices, self.deliveries = {}, {}, {}, {}, []
+        self.refuse = set()  # (card, version) of price lines that are not taken
         self._lock = threading.Lock()
         for kind in ("sets", "cards", "images", "prices"):
             self.web.paths[f"/api/v1/ingest/{kind}"] = self._route(kind)
 
     def close(self) -> None:
         self.web.close()
+
+    def shown(self, card: str, version: str = "normal"):
+        """As the real one: the row of the newest day that has one, also when it says that there is no price."""
+        rows = [(day, rows[card, version]) for (_, _, day), rows in self.prices.items() if (card, version) in rows]
+        value = max(rows)[1] if rows else None
+        return None if value == (None, None) else value
 
     def _route(self, kind: str):
         def answer(handler):
@@ -138,6 +145,7 @@ class PretendServer:
             if kind == "prices":
                 key, value = (line["card"], line["version"]), (line.get("market"), line.get("low"))
                 code = None if "removed" not in self.cards.get(line["card"], {"removed": True}) else "unknown_card"
+                code = "invalid" if key in self.refuse else code
             else:
                 key, value = line["id"], line
                 code = "unknown_set" if kind == "cards" and not line.get("removed") and line.get("set") not in self.sets else None

@@ -119,6 +119,19 @@ class Versions(unittest.TestCase):
         self.assertEqual(self.market("en/a-1", ["normal", "reverse-pokeball"], [("normal", 1), ("reverse-pokeball", 1)],
                                      {1: product(10)}), {"normal": 10})
 
+    def plain_only(self, *versions):
+        """Which of these get a price, each with a product of its own that has only the plain fields."""
+        references = [(version, n) for n, version in enumerate(versions, 1)]
+        return set(self.market("en/a-1", versions, references, {n: product(10) for _, n in references}))
+
+    def test_a_stamped_reverse_does_not_fall_back_to_plain(self):
+        self.assertEqual(self.plain_only("reverse-staff", "reverse-set-logo", "reverse-1st-edition", "reverse-player-rewards-program",
+                                         "reverse-professor-program"), set())
+
+    def test_a_foil_falls_back_to_plain_also_when_stamped(self):
+        versions = ("reverse-pokeball", "reverse-pokeball-staff", "reverse-player-reward")
+        self.assertEqual(self.plain_only(*versions), set(versions))
+
     def test_the_first_reference_with_a_price_counts_and_unknown_products_are_passed_by(self):
         self.assertEqual(self.market("en/a-1", ["normal"], [("normal", 9), ("normal", 1), ("normal", 2), ("normal", 3)],
                                      {1: product(), 2: product(20), 3: product(30)}), {"normal": 20})
