@@ -3,6 +3,7 @@ import datetime
 import functools
 import hashlib
 import json
+import shutil
 import socket
 import struct
 import unittest
@@ -36,8 +37,13 @@ def png(seed: str) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 20, 20, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
-def converted(picture: bytes, kind: str) -> bytes:
-    return b"\xff\xd8\xff" + picture
+def converted(picture: bytes, kind: str, width=None) -> bytes:
+    return b"\xff\xd8\xff" + (f"{width} wide".encode() if width else b"") + picture
+
+
+def listing(en: dict, japanese: int = 1) -> bytes:
+    """TCGdex's list: `en` is set -> numbers. It is never without a Japanese picture."""
+    return json.dumps({"en": {"sv": en}, "ja": {"ko": {"koke1": [str(n) for n in range(japanese)]}}}).encode()
 
 
 class PictureCase(base.ImportCase):
@@ -64,7 +70,7 @@ class PictureCase(base.ImportCase):
         self.index(*numbers)
 
     def index(self, *numbers):
-        self.web.paths["/tcgdex/index.json"] = json.dumps({"en": {"sv": {self.set: list(numbers)}}, "ja": {}}).encode()
+        self.web.paths["/tcgdex/index.json"] = listing({self.set: list(numbers)})
 
     def tcgdex_has(self, *numbers):
         for n in numbers:
@@ -157,7 +163,8 @@ class Sources(PictureCase):
     def test_index_missing_or_strange(self):
         self.cards_are("001")
         self.ptcg_has("001")
-        for bad in (None, b"<html>Not here</html>", b'{"en": {}}', b"[1]", b'{"en": [], "ja": {}}', b""):
+        for bad in (None, b"<html>Not here</html>", b'{"en": {}}', b"[1]", b"",
+                    b'{"en": {}, "ja": {"a": {"b": ["1"]}}}', b'{"en": {"a": {"b": ["1"]}}, "ja": {}}', b'{"en": [1], "ja": [1]}'):
             with self.subTest(bad=bad):
                 if bad is None:
                     del self.web.paths["/tcgdex/index.json"]
@@ -216,6 +223,67 @@ class Sources(PictureCase):
             problems = self.go()
         self.assertTrue(problems)
         self.assertEqual((self.large("001"), self.large("003")), (webp("high 001"), webp("high 003")))
+
+
+class Lists(PictureCase):
+    def test_a_list_that_shrank(self):
+        numbers = [f"{n:03}" for n in range(1, 20)]  # and one Japanese: 20
+        self.cards_are(*numbers)
+        self.tcgdex_has(*numbers)
+        self.assertEqual(self.go(), [])
+        self.index(*numbers[:17])  # 18 of 20, which is 90 %
+        self.assertEqual(self.go(), [])
+        self.cards_are(*numbers, "020")
+        self.tcgdex_has("020")
+        self.index(*numbers[:14], "020")  # 16 of 18
+        self.again()
+        self.assertIn("has only 16, and the last one had 18", " ".join(self.go()))
+        self.assertEqual((self.fetched(), self.image_posts()), ([], []))
+        self.assertIsNone(self.large("020"))
+
+    def test_what_came_from_tcgdex_stays_when_the_list_forgets_it(self):
+        self.cards_are("001", "002")
+        self.tcgdex_has("001", "002")
+        self.ptcg_has("001", "002")
+        self.web.paths["/tcgdex/index.json"] = listing({"svp": ["001", "002"]}, 30)
+        self.assertEqual(self.go(), [])
+        self.web.paths["/tcgdex/index.json"] = listing({"svp": ["002"]}, 30)
+        self.again()
+        for options in ((), ("--again",)):
+            self.assertEqual(self.go(*options), [])
+        self.assertEqual((self.fetched(), self.image_posts()), ([], []))
+        self.assertEqual(self.large("001"), webp("high 001"))
+
+
+class Replacing(PictureCase):
+    """The only source is pokemontcg, which has no small pictures."""
+
+    def setUp(self):
+        super().setUp()
+        self.cards_are("001")
+        self.index("900")
+        self.ptcg_has("001")
+        self.new = converted(png("ptcg 001"), ".png")
+
+    def test_an_old_small_one_is_replaced_too(self):
+        self.assertEqual(self.go("--only", "cards"), [])
+        for size in ("large", "small"):
+            self.server.images["en/svp-001", size] = (webp("old " + size), False)
+        self.assertEqual(self.go("--again"), [])
+        self.assertEqual(self.image_posts(), [[("large", "en/svp-001"), ("small", "en/svp-001")]])
+        self.assertEqual(self.large("001"), self.new)
+        self.assertEqual(self.server.images["en/svp-001", "small"][0], converted(self.new, ".jpg", 245))
+        self.again()
+        self.assertEqual(self.go("--again"), [])
+        self.assertEqual(self.go(), [])
+        self.assertEqual(self.image_posts(), [])
+
+    def test_only_the_large_one_when_the_server_has_none(self):
+        self.assertEqual(self.go(), [])
+        self.assertEqual(self.image_posts(), [[("large", "en/svp-001")]])
+        self.again()
+        self.assertEqual(self.go(), [])
+        self.assertEqual(self.image_posts(), [])
 
 
 class Kept(PictureCase):
@@ -287,6 +355,22 @@ class Names(PictureCase):
         self.assertEqual((sum(sizes), len(self.server.images)), (202, 202))
         self.assertGreater(len(sizes), 1)
         self.assertLessEqual(max(sizes), 200)
+
+
+@unittest.skipUnless(shutil.which("sips") or shutil.which("magick"), "needs a program that converts pictures")
+class Converting(unittest.TestCase):
+    def test_a_png_becomes_a_jpeg_and_a_small_one(self):
+        large = pictures.usable(png("a drawing"))
+        self.assertEqual(large[:3], b"\xff\xd8\xff")
+        self.assertEqual(width(pictures.smaller(large)), pictures.SMALL)
+
+
+def width(jpeg: bytes) -> int:
+    at = 2
+    while jpeg[at + 1] not in (0xC0, 0xC1, 0xC2):
+        at += 2 + int.from_bytes(jpeg[at + 2:at + 4], "big")
+    return int.from_bytes(jpeg[at + 7:at + 9], "big")
+
 
 
 if __name__ == "__main__":

@@ -15,11 +15,12 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Optional
 
 from . import tcgdex
-from .pictures import Pictures
+from .pictures import Pictures, smaller
 from .problem import Problem
-from .server import Server
+from .server import Server, TooManyRefused
 
 CARDS_AT_A_TIME = 5000
 PICTURES_AT_A_TIME = 90  # cards. The server takes 200 files and 64 MB
@@ -91,22 +92,21 @@ class Import:
         set_ids = {s["id"] for s in self.catalog.sets} | {i.rsplit("-", 1)[0] for i in self.catalog.broken}
         gone = sorted(i for i, c in there.items() if i not in ids and not c.get("removed"))
         gone_sets = sorted(i for i, s in there_sets.items() if i not in set_ids and not s.get("removed"))
-        priceless = [c["id"] for c in cards if not c.get("references") and there.get(c["id"], {}).get("references")]
-        self._show(there, sets, cards, gone, gone_sets, priceless)
+        poorer = [c["id"] for c in cards if _loses(c, there.get(c["id"]))]
+        self._show(there, sets, cards, gone, gone_sets, poorer)
 
-        losses = len(gone) + len(gone_sets) + len(priceless)
-        remove = losses and not self.options.dry_run and self._may_remove(there, gone, gone_sets, priceless)
-        if losses and not remove and priceless:
-            cards = [c for c in cards if c["id"] not in set(priceless)]
+        losses = len(gone) + len(gone_sets) + len(poorer)
+        remove = losses and not self.options.dry_run and self._may_remove(there, gone, gone_sets, poorer)
+        if losses and not remove and poorer:
+            cards = [c for c in cards if c["id"] not in set(poorer)]
         if self.options.dry_run:
             return
         refused: list = []
         if sets:
-            refused += self.server.deliver_sets(sets).refused
+            refused += _what_it_takes(self.server.deliver_sets, sets)
         for start in range(0, len(cards), CARDS_AT_A_TIME):
             chunk = cards[start:start + CARDS_AT_A_TIME]
-            result = self.server.deliver_cards(chunk)
-            refused += result.refused
+            refused += _what_it_takes(self.server.deliver_cards, chunk)
             self.say(f"Delivered {start + len(chunk):,} of {len(cards):,} cards.")
         if cards:
             self.say("Prices of new cards come when the prices are fetched next time, also for the earlier days that were kept.")
@@ -119,7 +119,7 @@ class Import:
         if refused:
             raise Problem(f"The server didn't take {len(refused)} lines, such as " + "; ".join(f"{r.get('id')}: {r.get('detail')}" for r in refused[:3]))
 
-    def _show(self, there: dict, sets: list, cards: list, gone: list, gone_sets: list, priceless: list) -> None:
+    def _show(self, there: dict, sets: list, cards: list, gone: list, gone_sets: list, poorer: list) -> None:
         new = [c for c in cards if c["id"] not in there or there[c["id"]].get("removed")]
         changed = [c for c in cards if c["id"] in there and not there[c["id"]].get("removed")]
         self.say(f"Compared with the server: {len(sets):,} sets new or changed, {len(new):,} new cards, {len(changed):,} changed, "
@@ -130,26 +130,24 @@ class Import:
         fields = collections.Counter(f for c in changed for f in _different(c, there[c["id"]]))
         if fields:
             self.say("  Changed: " + ", ".join(f"{f} on {n:,}" for f, n in fields.most_common()))
-        lost = [(c["id"], v) for c in changed for v in there[c["id"]].get("versions") or [] if v not in c.get("versions", [])]
-        if lost:
-            self.say(f"  {len(lost):,} versions are called something else now, or are gone. A portfolio that has one gets no price for it: "
-                     + ", ".join(f"{i} {v}" for i, v in lost[:EXAMPLES]))
+        lines = {c["id"]: c for c in changed}
+        lost = [f"{i} {' and '.join(sorted(_loses(lines[i], there[i])))}" for i in poorer]
         for title, ids, names in (("Cards that TCGdex no longer has", gone, there), ("Sets that TCGdex no longer has", gone_sets, {}),
-                                  ("Cards that would lose their price, as TCGdex no longer says what they are at Cardmarket", priceless, there)):
+                                  ("Versions that would lose their price, as they are gone, are called something else now, or have no product any more", lost, {})):
             if ids:
                 self.say(f"  {title}: " + ", ".join(f"{i} {names.get(i, {}).get('name', '')}".strip() for i in ids[:20])
                          + (f" and {len(ids) - 20:,} more" if len(ids) > 20 else ""))
 
-    def _may_remove(self, there: dict, gone: list, gone_sets: list, priceless: list) -> bool:
-        what = f"remove {len(gone):,} cards and {len(gone_sets):,} sets, and take the prices from {len(priceless):,} cards"
-        count, allowed = len(gone) + len(gone_sets) + len(priceless), self.options.allow_removals
+    def _may_remove(self, there: dict, gone: list, gone_sets: list, poorer: list) -> bool:
+        what = f"remove {len(gone):,} cards and {len(gone_sets):,} sets, and take versions or prices from {len(poorer):,} cards"
+        count, allowed = len(gone) + len(gone_sets) + len(poorer), self.options.allow_removals
         if allowed is not None:
             if count <= allowed:
                 return True
             self.problems.append(f"Cards: would {what}, which is more than --allow-removals {allowed}. That was left as it was, and the rest was delivered")
             return False
         have = collections.Counter(i.split("/")[0] for i, c in there.items() if not c.get("removed"))
-        lose = collections.Counter(i.split("/")[0] for i in gone + priceless)
+        lose = collections.Counter(i.split("/")[0] for i in gone + poorer)
         many = [l for l in lose if lose[l] > max(20, have[l] * MOST_REMOVED)]
         if many:
             self.problems.append(f"Cards: would {what}, which is so many of {', '.join(many)} that something is probably wrong at TCGdex. That was left as it "
@@ -238,6 +236,9 @@ class Import:
         for card, c, there in chosen:
             files = [(kind, card, pictures.content(c.source, address)) for kind, address in (("large", c.large), ("small", c.small))
                      if address and (have := pictures.checksum(c.source, address)) and there.get(kind) != have]
+            if "small" in there and there.get("large") not in (None, pictures.checksum(c.source, c.large)) and not (c.small and pictures.checksum(c.source, c.small)):
+                # The server only makes the small one if it never got one, and the one it has is of the old picture.
+                files.append(("small", card, smaller(pictures.content(c.source, c.large))))
             length = sum(len(content) for _, _, content in files)
             if batch and size + length > BYTES_AT_A_TIME:
                 self._send_batch(batch)
@@ -290,6 +291,26 @@ def comparable(line) -> dict:
     if "references" in kept:
         kept["references"] = [{k: v for k, v in r.items() if v is not None} for r in kept["references"]]
     return kept
+
+
+def _loses(line: dict, there: Optional[dict]) -> set:
+    """The versions that a card on the server would no longer have, or have no product for."""
+    if not there or there.get("removed"):
+        return set()
+    products = lambda card: {r.get("version") for r in card.get("references") or []}
+    return {v for v in set(there.get("versions") or []) - set(line.get("versions") or []) | products(there) - products(line) if v}
+
+
+def _what_it_takes(deliver, lines: list) -> list:
+    """Delivers, and once more without what the server refused if that was so much that it saved nothing. Gives what was refused."""
+    try:
+        return deliver(lines).refused
+    except TooManyRefused as e:
+        ids = {r.get("id") for r in e.refused}
+        rest = [line for line in lines if line["id"] not in ids]
+        if e.count > len(e.refused) or not rest:
+            raise
+        return e.refused + deliver(rest).refused
 
 
 def _different(line: dict, there: dict) -> list:

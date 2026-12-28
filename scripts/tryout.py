@@ -125,7 +125,7 @@ def go():
 
     with tempfile.TemporaryDirectory() as folder:
         WEB.paths["/cards.tar.gz"] = cards()
-        WEB.paths["/index.json"] = json.dumps({"en": {"hollow": {"moss1": {"1": ["x"], "2": ["x"]}}}, "ja": {}}).encode()
+        WEB.paths["/index.json"] = json.dumps({"en": {"hollow": {"moss1": {"1": ["x"], "2": ["x"]}}}, "ja": {"koke": {"KOKE0": {"1": ["x"]}}}}).encode()
         for n in ("1", "2"):
             for size in ("high", "low"):
                 WEB.paths[f"/en/hollow/moss1/{n}/{size}.webp"] = picture(int(n) * 40 + len(size))

@@ -22,6 +22,14 @@ class Delivery(NamedTuple):
     refused_count: int
 
 
+class TooManyRefused(Problem):
+    """More than a tenth of the lines, and then the server saves none."""
+
+    def __init__(self, text: str, refused: list, count: int):
+        super().__init__(text)
+        self.refused, self.count = refused, count
+
+
 class Server:
     def __init__(self, address: str, key: str, patience: float = 300):
         parts = urlsplit(address)
@@ -90,7 +98,10 @@ class Server:
         result = _json(answer.data)
         if not result.get("saved"):
             first = "; ".join(f"{r.get('id')}: {r.get('detail')}" for r in result.get("refused", [])[:3])
-            raise Problem(f"The server saved nothing: {result.get('code')}" + (f" ({first})" if first else ""))
+            text = f"The server saved nothing: {result.get('code')}" + (f" ({first})" if first else "")
+            if result.get("code") == "too_many_refused":
+                raise TooManyRefused(text, result.get("refused", []), result.get("refusedCount", 0))
+            raise Problem(text)
         return Delivery(*(result.get(name, 0) for name in ("added", "changed", "unchanged", "removed")), result.get("refused", []), result.get("refusedCount", 0))
 
 

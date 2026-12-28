@@ -1,4 +1,5 @@
 import copy
+import json
 import os
 import shutil
 import tempfile
@@ -33,20 +34,22 @@ def japanese(count=3):
 
 
 class Picky(pretend.PretendServer):
-    """Refuses the cards whose ids are in `refuse`."""
+    """Refuses the cards whose ids are in `refuse`, and as the real one saves nothing when that is more than a tenth of them.
+    It names only the first `names` of them."""
     refuse = ()
+    names = 100
 
     def _save(self, kind, query, lines):
-        taken = [line for line in lines if not (kind == "cards" and line["id"] in self.refuse)]
-        status, headers, body = super()._save(kind, query, taken)
-        if len(taken) < len(lines):
-            import json
-            value = json.loads(body)
-            value["refused"] = [{"id": line["id"], "code": "invalid", "detail": "No thanks"} for line in lines if line not in taken]
-            value["refusedCount"] = len(value["refused"])
-            body = json.dumps(value).encode()
-            headers = {k: v for k, v in headers.items() if k != "Content-Length"}
-        return status, headers, body
+        bad = [line for line in lines if kind == "cards" and line["id"] in self.refuse]
+        if not bad:
+            return super()._save(kind, query, lines)
+        value = {"saved": len(bad) <= len(lines) * 0.1, "refusedCount": len(bad),
+                 "refused": [{"id": line["id"], "code": "invalid", "detail": "No thanks"} for line in bad[:self.names]]}
+        if value["saved"]:
+            super()._save(kind, query, [line for line in lines if line not in bad])
+        else:
+            value["code"] = "too_many_refused"
+        return 200 if value["saved"] else 422, {"Content-Type": "application/json"}, json.dumps(value).encode()
 
 
 class ImportCase(unittest.TestCase):
@@ -166,7 +169,7 @@ class Delivering(ImportCase):
         self.assertNotIn("/api/v1/ingest/images", [r[1].split("?")[0] for r in self.server.web.requests])
         self.forget()
         from kortopia_sync import pictures
-        self.web.paths["/index.json"] = b'{"en": {}, "ja": {}}'
+        self.web.paths["/index.json"] = b'{"en": {"sv": {"svp": ["900"]}}, "ja": {"ko": {"koke1": ["1"]}}}'
         with mock.patch.object(pictures, "SOURCES", {"tcgdex": pictures.Source("tcgdex", self.web.url, 1, 0)}):
             self.source(moss(4))
             self.assertEqual(self.run_import("--only", "pictures"), [])
@@ -246,13 +249,108 @@ class Removing(ImportCase):
         repository[0]["sets"][0]["cards"]["5"]["rarity"] = "Rare"
         self.source(repository)
         problems = self.cards()
-        self.assertIn("take the prices from 1 cards", " ".join(problems))
+        self.assertIn("take versions or prices from 1 cards", " ".join(problems))
         self.assertEqual(self.posts(), [])
         self.assertEqual(self.cards(answer=False), [])
         self.assertEqual(self.posts(), [])
         self.assertEqual(self.cards(answer=True), [])
         self.assertNotIn("references", self.server.cards["en/moss1-5"])
         self.assertEqual(self.server.cards["en/moss1-5"]["rarity"], "Rare")
+
+
+def two_versions(first=1, second=2, kinds=("normal", "holo")):
+    """A card's variants, each with its product. None is no product."""
+    return [{"type": kind, **({"thirdParty": {"cardmarket": number}} if number else {})} for kind, number in zip(kinds, (first, second))]
+
+
+def versioned(count, **variants):
+    """en/moss1, with these variants on every card, or on card `n5` alone."""
+    value = {str(n): card(variants=variants.get(f"n{n}", variants.get("all", two_versions(10 * n, 10 * n + 1)))) for n in range(1, count + 1)}
+    return [series("Moss", [cards_set("Moss Hollow", "moss1", value, official=99)])]
+
+
+class LosingVersions(ImportCase):
+    def start(self, count=3):
+        self.source(versioned(count))
+        self.assertEqual(self.cards(), [])
+        self.before = copy.deepcopy(self.server.cards)
+        self.forget()
+
+    def check(self, repository, lost):
+        """Card 1 loses something, card 2 only gets another rarity."""
+        repository[0]["sets"][0]["cards"]["2"]["rarity"] = "Rare"
+        self.source(repository)
+        problems = self.cards()
+        self.assertIn("take versions or prices from 1 cards", " ".join(problems))
+        self.assertIn(lost, "\n".join(self.said))
+        self.assertEqual([line["id"] for line in self.delivered()], ["en/moss1-2"])
+        self.forget()
+        self.assertEqual(self.cards(answer=False), [])
+        self.assertEqual((len(self.asked), self.posts()), (1, []))
+        self.assertEqual(self.server.cards["en/moss1-1"], self.before["en/moss1-1"])
+        self.assertIn("more than --allow-removals 0", " ".join(self.cards("--allow-removals", "0")))
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(self.cards("--allow-removals", "1"), [])
+        self.assertEqual([line["id"] for line in self.delivered()], ["en/moss1-1"])
+
+    def test_a_renamed_version(self):
+        self.source(versioned(3, n1=two_versions(10, 11, ("normal", "reverse"))))
+        self.cards()
+        self.before = copy.deepcopy(self.server.cards)
+        self.forget()
+        renamed = two_versions(10, 11, ("normal", "reverse"))
+        renamed[1]["foil"] = "mirror"
+        self.check(versioned(3, n1=renamed), "en/moss1-1 reverse")
+        self.assertEqual(self.server.cards["en/moss1-1"]["versions"], ["normal", "reverse-mirror"])
+
+    def test_one_of_two_references_is_lost(self):
+        self.start()
+        self.check(versioned(3, n1=two_versions(10, None)), "en/moss1-1 holo")
+        self.assertEqual(self.server.cards["en/moss1-1"]["versions"], ["normal", "holo"])
+        self.assertEqual([r["version"] for r in self.server.cards["en/moss1-1"]["references"]], ["normal"])
+
+    def test_another_product_or_a_new_version_is_no_loss(self):
+        self.start()
+        more = two_versions(20, 21) + [{"type": "reverse", "thirdParty": {"cardmarket": 22}}]
+        self.source(versioned(3, n1=two_versions(10, 99), n2=more))
+        self.assertEqual(self.cards(), [])
+        self.assertEqual(sorted(line["id"] for line in self.delivered()), ["en/moss1-1", "en/moss1-2"])
+        self.assertIn("99", [r["id"] for r in self.server.cards["en/moss1-1"]["references"]])
+
+    def test_too_many_of_them(self):
+        self.start(30)
+        self.source(versioned(30, all=two_versions(1, None, ("normal", "reverse"))))
+        problems = self.cards(answer=True)
+        self.assertIn("--allow-removals 30", " ".join(problems))
+        self.assertEqual((self.asked, self.posts()), ([], []))
+
+
+class TooManyRefused(ImportCase):
+    def setUp(self):
+        super().setUp()
+        self.source(moss(10))
+        self.server.refuse = ("en/moss1-2", "en/moss1-3")
+
+    def sizes(self):
+        return [len(lines) for kind, _, lines in self.server.deliveries if kind == "cards"]
+
+    def test_the_rest_is_delivered_again(self):
+        problems = self.cards()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("didn't take 2 lines", problems[0])
+        self.assertIn("en/moss1-3", problems[0])
+        self.assertEqual(self.sizes(), [10, 8])
+        self.assertEqual(len(self.server.cards), 8)
+
+    def test_not_all_of_them_are_named(self):
+        self.server.names = 1
+        self.assertIn("saved nothing", " ".join(self.cards()))
+        self.assertEqual((self.sizes(), self.server.cards), ([10], {}))
+
+    def test_everything_is_refused(self):
+        self.server.refuse = tuple(f"en/moss1-{n}" for n in range(1, 11))
+        self.assertIn("saved nothing", " ".join(self.cards()))
+        self.assertEqual((self.sizes(), self.server.cards), ([10], {}))
 
 
 class RemovingMore(ImportCase):

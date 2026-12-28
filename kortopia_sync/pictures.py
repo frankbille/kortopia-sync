@@ -27,6 +27,8 @@ NOT_IN_THE_LIST = {"en/30th", "en/me06"}
 WRONG_AT_TCGDEX = {"en/g1-28", "en/g1-73", "en/xy4-65", "en/xy6-92", "en/xy8-146", "en/xy10-43"}
 ASK_AGAIN_DAYS = 30  # for a picture that wasn't there
 SMALLEST = 1000  # bytes
+SHRINKS = 0.9  # A list with less than this part of the pictures it had is taken for a broken one
+SMALL = 245  # pixels wide, as TCGdex has them
 PATIENCE = 30 * 60  # seconds without a connection, not counting sleep. Then the source is left alone
 
 # TCGdex set id -> pokemontcg.io set id. The app's maker checked by name which card is which.
@@ -86,9 +88,16 @@ class Pictures:
         answer = self.sites["tcgdex"].ask(INDEX)
         try:
             index = json.loads(answer.data) if answer.status == 200 else None
-            if index and all(isinstance(index[language], dict) for language in ("en", "ja")):
+            if index and index["en"] and index["ja"]:
+                count = sum(len(numbers) for language in index.values() for series in language.values() for numbers in series.values())
+                before = int(self.known.get(INDEX, 0))
+                if count < before * SHRINKS:
+                    # Less trusted sources would take over.
+                    raise Problem(f"TCGdex's list of its pictures has only {count:,}, and the last one had {before:,}. No pictures were changed. "
+                                  f"If it is right after all, remove {self.about} and run again")
+                self.known[INDEX] = str(count)
                 return index
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             pass
         raise Problem("TCGdex's list of its pictures can't be read. No pictures were changed")
 
@@ -98,8 +107,9 @@ class Pictures:
         number, own_id = card[len(set_) + 1:], card.split("/")[1]
         found = []
         listed = number in index.get(language, {}).get(series, {}).get(set_id, {})
-        if (listed or set_ in NOT_IN_THE_LIST) and card not in WRONG_AT_TCGDEX:
-            path = f"/{language}/{series}/{set_id}/{number}"
+        path = f"/{language}/{series}/{set_id}/{number}"
+        # What we got from there before stays the best, also when the list has forgotten it.
+        if (listed or set_ in NOT_IN_THE_LIST or self._path("tcgdex", path + "/high.webp").exists()) and card not in WRONG_AT_TCGDEX:
             found.append(Candidate("tcgdex", path + "/high.webp", path + "/low.webp"))
         if language == "en":
             if there := pokemontcg(set_id, number, card in WRONG_AT_TCGDEX):
@@ -216,15 +226,19 @@ def usable(picture: bytes) -> Optional[bytes]:
     return jpeg(picture, kind) if kind in (".png", ".avif") else picture
 
 
-def jpeg(picture: bytes, kind: str) -> bytes:
+def smaller(picture: bytes) -> bytes:
+    return jpeg(picture, next(ending for start, ending in KINDS if picture.startswith(start)), SMALL)
+
+
+def jpeg(picture: bytes, kind: str, width: Optional[int] = None) -> bytes:
     """With `sips`, which is part of macOS, or with ImageMagick anywhere else."""
     with tempfile.TemporaryDirectory() as folder:
         before, after = Path(folder) / ("in" + kind), Path(folder) / "out.jpg"
         before.write_bytes(picture)
         if shutil.which("sips"):
-            command = ["sips", "-s", "format", "jpeg", "-s", "formatOptions", "80", str(before), "--out", str(after)]
+            command = ["sips", "-s", "format", "jpeg", "-s", "formatOptions", "80", *(["--resampleWidth", str(width)] if width else []), str(before), "--out", str(after)]
         elif shutil.which("magick"):
-            command = ["magick", str(before), "-background", "white", "-flatten", "-quality", "80", str(after)]
+            command = ["magick", str(before), "-background", "white", "-flatten", *(["-resize", str(width)] if width else []), "-quality", "80", str(after)]
         else:
             raise Problem("Some pictures have to be converted. That needs macOS, or ImageMagick (magick)")
         done = subprocess.run(command, capture_output=True, text=True)

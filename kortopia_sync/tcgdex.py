@@ -96,7 +96,7 @@ def read(data: bytes, languages: list) -> Catalog:
                       "No cards were changed")
     result = Catalog([], [], {}, [], collections.Counter(), version)
     for language in languages:
-        _language(language, objects, broken_files, result)
+        _language(language, objects, {path: texts[path] for path in broken_files}, result)
     return result
 
 
@@ -117,7 +117,7 @@ def _unpack(data: bytes, wanted: set) -> tuple:
     return texts, version
 
 
-def _language(language: str, objects: dict, broken_files: list, result: Catalog) -> None:
+def _language(language: str, objects: dict, broken_files: dict, result: Catalog) -> None:
     top = "data-asia/" if language in ASIAN else "data/"
     folders = collections.defaultdict(dict)
     for path, value in objects.items():
@@ -154,12 +154,15 @@ def _language(language: str, objects: dict, broken_files: list, result: Catalog)
 
     for line, set_, cards in sorted(sets.values(), key=lambda s: (s[0].get("releaseDate", ""), s[0]["id"])):
         result.sets.append(line)
-        for position, number in enumerate(sorted(cards, key=_order), 1):
-            lines.append(_card_line(language, line, number, cards[number], cards, position, sets))
+        # What can't be read still has its place among the others.
+        numbers = [*cards, *(i[len(line["id"]) + 1:] for i in result.broken if i.startswith(line["id"] + "-"))]
+        for position, number in enumerate(sorted(numbers, key=_order), 1):
+            if number in cards:
+                lines.append(_card_line(language, line, number, cards[number], numbers, position, sets))
     if language == "en":
         _mark_reprints(lines, sets)
     else:
-        _drop_shared_products(lines)
+        _drop_shared_products(lines, {number for text in broken_files.values() for number in re.findall(r"cardmarket\W+(\d+)", text)})
     result.cards.extend(lines)
 
 
@@ -186,7 +189,7 @@ def _number(number: str) -> str:
     return "?" if number == "%3F" else number
 
 
-def _card_line(language: str, set_line: dict, number: str, card: dict, siblings: dict, position: int, sets: dict) -> dict:
+def _card_line(language: str, set_line: dict, number: str, card: dict, siblings: list, position: int, sets: dict) -> dict:
     id_ = f"{set_line['id']}-{number}"
     try:
         found = printings.printings(card, set_line["id"])
@@ -241,13 +244,16 @@ def printed(card_id: str, number: str, official: Optional[int], siblings: dict, 
     return None
 
 
-def _drop_shared_products(lines: list) -> None:
+def _drop_shared_products(lines: list, unreadable: set) -> None:
     """Different cards with one product are mistakes at TCGdex, and nobody knows whose it is. In English it is mostly on purpose: Cardmarket has
-    one product for the holo and the ordinary print of a card in Jungle, and the app shows its price on both."""
+    one product for the holo and the ordinary print of a card in Jungle, and the app shows its price on both. `unreadable` are the products in files that
+    can't be read: those cards count as well."""
     cards = collections.defaultdict(set)
     for line in lines:
         for r in line.get("references", []):
             cards[r["id"]].add(line["id"])
+    for number in unreadable:
+        cards[number].update(("", "somebody else"))
     for line in lines:
         if any(len(cards[r["id"]]) > 1 for r in line.get("references", [])):
             line["references"] = [r for r in line["references"] if len(cards[r["id"]]) == 1]

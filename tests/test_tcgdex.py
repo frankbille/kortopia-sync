@@ -173,6 +173,20 @@ class Broken(unittest.TestCase):
                                       cards_set("Fern Gully", "fern1", {"1": BROKEN, "2": BROKEN})])]
         self.assertEqual(sorted(read(repository).broken), ["en/fern1-1", "en/fern1-2"])
 
+    def test_an_unreadable_card_keeps_its_place(self):
+        catalog = read([moss({"1": card(), "2": BROKEN, "3": card(), "TG01": card(), "TG02": BROKEN, "TG03": card()}, official=30)])
+        self.assertEqual([(c["number"], c["position"]) for c in catalog.cards], [("1", 1), ("3", 3), ("TG01", 4), ("TG03", 6)])
+        self.assertEqual([c["printed"] for c in catalog.cards][2:], ["TG1/TG3", "TG3/TG3"])
+
+    def test_the_product_of_an_unreadable_card_stays_shared(self):
+        cards = {n: card({"ja": "ペブリット"}, **cardmarket(500)) for n in "12"}
+        cards["2"] = "const card: Card = {name: makeName(), thirdParty: {cardmarket: 500}}\nexport default card\n"
+        cards["3"] = card({"ja": "ペブリット"}, **cardmarket(501))
+        catalog = read([series("Koke", [cards_set("Koke", "moss1", cards, name={"ja": "コケ"})], asian=True, name={"ja": "コケ"})], ["ja"])
+        self.assertEqual(catalog.broken, ["ja/moss1-2"])
+        self.assertNotIn("references", by_id(catalog)["ja/moss1-1"])
+        self.assertEqual(by_id(catalog)["ja/moss1-3"]["references"][0]["id"], "501")
+
     def test_more_than_one_percent_unreadable(self):
         cards = {str(n): card() for n in range(1, 21)}
         cards.update({str(n): BROKEN for n in range(1, 7)})
