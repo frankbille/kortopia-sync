@@ -32,7 +32,7 @@ jobs:
       matrix:
         include:
           - { system: Linux, runner: ubuntu-24.04 }
-          - { system: Mac, runner: macos-15 }
+          - { system: Mac, runner: macos-26-intel } # the Arm ones often keep a job waiting for a long time
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
