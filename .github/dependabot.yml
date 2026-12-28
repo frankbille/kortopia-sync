@@ -1,0 +1,14 @@
+version: 2
+# One pull request a month with all the small updates. Security updates come at once. Waits a week, in case a release turns out to be bad.
+# There are no libraries to update: the program only uses what comes with Python.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
