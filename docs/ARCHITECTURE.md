@@ -129,7 +129,7 @@ Pictures come from the same three places as in the app, the most trusted first:
 ## Testing
 
 - `python3 -m unittest`: all rules, with invented cards and pretend servers. The pictures are drawn by the tests. It must also work with Python 3.9, which is `/usr/bin/python3` on a Mac.
-- `scripts/tryout.py <image>`: both jobs against the server's published image, with invented data and sources. It covers what the pretend server can't: that the real one takes what we send.
+- `scripts/tryout.py <image>`: both jobs against the server's published image and a PostgreSQL of its own, with invented data and sources. It covers what the pretend server can't: that the real one takes what we send.
 - `scripts/check_no_data.py`: looks at every file in the history. It is the first step on GitHub.
 - For trying by hand without the real sources: `KORTOPIA_PRICE_FILE` and `KORTOPIA_CARDS_FILE` are addresses to use in place of Cardmarket's and TCGdex's.
 - After a change to the price rules, compare with the app on real cards, on your own machine, and delete the data afterwards.

@@ -3,7 +3,7 @@
 
     scripts/tryout.py [image]       ghcr.io/frankbille/kortopia-sync:try if left out
 
-It needs Docker. It makes containers, a network and a volume of its own, and removes them again.
+It needs Docker. The server gets a PostgreSQL database of its own. The script makes containers, a network and a volume of its own, and removes them again.
 """
 import datetime, json, os, secrets, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request, zlib
 from pathlib import Path
@@ -17,14 +17,22 @@ from tests import pretend, repository  # noqa: E402
 
 IMAGE = sys.argv[1] if len(sys.argv) > 1 else "ghcr.io/frankbille/kortopia-sync:try"
 SERVER_IMAGE = "ghcr.io/frankbille/kortopia-server:latest"
+DATABASE_IMAGE = "postgres:18-alpine"  # as in the server's docker-compose.yml
 NAME = "ksync-tryout-" + secrets.token_hex(3)
 TODAY = datetime.date.today()
 YESTERDAY = TODAY - datetime.timedelta(days=1)
 PASSWORD = secrets.token_hex(16)
+DATABASE_PASSWORD = secrets.token_hex(24)
 
 
 def docker(*args, check=True, **options):
-    done = subprocess.run(["docker", *args], capture_output=True, text=True, **options)
+    process = subprocess.Popen(["docker", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, **options)
+    try:
+        output = process.communicate()
+    except KeyboardInterrupt:  # Docker would go on without us, and a container come after it should have been removed.
+        process.communicate()
+        raise
+    done = subprocess.CompletedProcess(process.args, process.returncode, *output)
     if check and done.returncode:
         sys.exit(f"docker {args[0]} failed: {done.stderr or done.stdout}")
     return done
@@ -88,11 +96,29 @@ def bring_in(folder):
     return "\n".join(said)
 
 
+def database():
+    """An empty PostgreSQL, set up as in the server's docker-compose.yml. Only the containers in the network can reach it."""
+    docker("run", "--detach", "--name", NAME + "-db", "--network", NAME, "--env", "POSTGRES_DB=kortopia", "--env", "POSTGRES_USER=kortopia", "--env", "POSTGRES_PASSWORD",
+           "--env", "POSTGRES_INITDB_ARGS=--locale-provider=builtin --builtin-locale=C.UTF-8 --encoding=UTF8", DATABASE_IMAGE,
+           env={**os.environ, "POSTGRES_PASSWORD": DATABASE_PASSWORD})
+    # With an address, because while it is being set up it only answers on its socket.
+    for _ in range(240):
+        if docker("exec", NAME + "-db", "pg_isready", "--host", "127.0.0.1", "--username", "kortopia", check=False).returncode == 0:
+            return
+        time.sleep(0.25)
+    sys.exit("The database didn't start")
+
+
 def go():
     global API, PORT, ADMIN, KEY, MAC_KEY
+    for image in (DATABASE_IMAGE, SERVER_IMAGE):
+        if docker("image", "inspect", image, check=False).returncode:
+            subprocess.run(["docker", "pull", "--quiet", image], check=True)
     docker("network", "create", NAME)
+    database()
     docker("run", "--detach", "--name", NAME + "-server", "--network", NAME, "--publish", "127.0.0.1::8080", "--env", "KORTOPIA_ADMIN_USERNAME=keeper",
-           "--env", "KORTOPIA_ADMIN_PASSWORD=" + PASSWORD, SERVER_IMAGE)
+           "--env", "KORTOPIA_ADMIN_PASSWORD=" + PASSWORD, "--env", f"KORTOPIA_DB_URL=jdbc:postgresql://{NAME}-db:5432/kortopia", "--env", "KORTOPIA_DB_USER=kortopia",
+           "--env", "KORTOPIA_DB_PASSWORD", SERVER_IMAGE, env={**os.environ, "KORTOPIA_DB_PASSWORD": DATABASE_PASSWORD})
     PORT = docker("port", NAME + "-server", "8080").stdout.split(":")[-1].strip()
     API = f"http://localhost:{PORT}/api/v1"
     for _ in range(240):
@@ -103,7 +129,9 @@ def go():
             time.sleep(0.25)
     ADMIN = call("/auth/sign-in", {"login": "keeper", "password": PASSWORD, "device": "tryout"})["key"]
     KEY, MAC_KEY = (call("/admin/sync-keys", {"name": n}, ADMIN)["key"] for n in ("prices", "mac"))
-    step("the server is up, with two sync keys")
+    tables = docker("exec", NAME + "-db", "psql", "--username", "kortopia", "-Atc", "select count(*) from pg_stat_user_tables").stdout
+    assert int(tables) > 0, "the server doesn't use the database it was given"
+    step("the server is up on PostgreSQL, with two sync keys")
 
     for name in ("KORTOPIA_SERVER", "KORTOPIA_SYNC_KEY"):
         assert name in docker("run", "--rm", IMAGE, check=False).stdout, "it didn't say which setting is missing"
@@ -195,10 +223,11 @@ try:
     go()
     print(f"All of it worked, in {time.monotonic() - START:.0f} seconds")
 except BaseException:
-    for container in (NAME, NAME + "-server"):
-        print(f"--- {container}\n" + "\n".join(docker("logs", "--tail", "30", container, check=False).stdout.splitlines()))
+    for container in (NAME, NAME + "-server", NAME + "-db"):
+        logs = docker("logs", "--tail", "30", container, check=False)
+        print(f"--- {container}\n{logs.stdout}{logs.stderr}")
     raise
 finally:
-    docker("rm", "--force", "--volumes", NAME, NAME + "-server", check=False)
+    docker("rm", "--force", "--volumes", NAME, NAME + "-server", NAME + "-db", check=False)
     docker("volume", "rm", NAME, check=False)
     docker("network", "rm", NAME, check=False)
