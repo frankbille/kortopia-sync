@@ -23,7 +23,7 @@ from . import files, tcgdex
 from .problem import Problem
 
 REPOSITORY = "https://github.com/frankbille/kortopia"
-# The commit of the app whose cardtool is used. To move to a newer one, change this line only: the next import builds it, and if it makes
+# The commit of the app whose cardtool is used. To move to a newer one, change this line: the next import builds it, and if it makes
 # fingerprints another way, all are made again.
 COMMIT = "b750e38408173d06dea7c7f2e1d0abe8f7b054137c544f9877f38d6501a802b6"
 
@@ -41,7 +41,8 @@ HINT = "Apple's command line tools, or Xcode, must be version 26 or newer. Syste
 # cards' pictures, as the app does. Without this it takes such a card for the other one, or doesn't know it at all.
 BORROWED = {f"en/30th-c-{number:03}": [f"en/{original}"] for number, original in tcgdex.REPRINT_OF["30th-c"].items()}
 BORROWED.update({
-    "en/30th-c-021": ["en/bw3-92", "en/bw3-101"],  # the two halves of one artwork
+    # There are two originals of these, and the app compares with both.
+    "en/30th-c-021": ["en/bw3-92", "en/bw3-101"],
     "en/30th-c-023": ["en/xy5-106", "en/xy5-156"],
     "en/mep-120": ["en/mep-028"],
 })
