@@ -108,7 +108,7 @@ For #2. Looked at on 30 December 2026.
 |---|---|
 | **Fetch a fixed commit with Git, and build it on the Mac** (chosen) | 0.5 MB and under a minute, once. The commit is one line here, and Git checks it. Apple's command line tools are enough, without all of Xcode |
 | A Git submodule | The same, but each `git clone` and `git pull` needs one more command that is easy to forget, and it fetches the app's whole repository |
-| A packed copy from GitHub | 68 MB, as the app's card data is in it |
+| A packed copy from GitHub | About 68 MB, as the app's card data is in it |
 | The copy of the app that is on the Mac already | Nobody knows which version that is |
 | A program that is built on GitHub | Needs publishing, and signing or a warning from macOS |
 | Our own code for it | Must be exactly the same forever. Forbidden by the issue |
@@ -130,9 +130,10 @@ same sizes, and the app's `cardtool scan` tried 450 of them. The scanner wants 0
 | A small one, as it is | 437 | 8 | 2 | 3 |
 | Nothing: the card isn't in the data (300 tried) | | 5 | 285 | 10 |
 
-- A fingerprint moves to 0.85 to 0.87 from that of the same picture in full size (median). No card came below 0.79 in 99 of 100. But the nearest *other* card is often as near as that, at 0.82 to 0.88.
-- The wrong ones are cards with the same artwork as another card that has a large picture. The scanner then thinks it is that one, and doesn't see that the two are alike, as they are less than 0.80 or 0.90 alike.
-- Leaving the small ones out is worse: 3% are then taken for another card, and none are recognised.
+- A fingerprint moves to 0.85 to 0.87 from that of the same picture in full size (median). 99 of 100 stay above 0.79. But the nearest *other* card is often as near as that, at 0.82 to 0.88.
+- Of the three cards that went wrong, two are printed with the same artwork as another card, which has a large picture. The scanner takes them for that one, and doesn't see that the two are alike, as their fingerprints no longer are.
+  For the third, a digit was read wrongly, and that was the number of a card that looks a little like it.
+- Leaving the small ones out is worse: 3% are then taken for another card, and none are recognised. (In that try all cards with the same artwork were left out too. With those in the data it would be more.)
 - **What would help**: better pictures, which nobody has today, or that the app asks instead of deciding by the artwork alone when one of the cards it could be has a small picture. For that the server would have to say which they are, one more field for each fingerprint.
   That belongs to the app's #21.
 
