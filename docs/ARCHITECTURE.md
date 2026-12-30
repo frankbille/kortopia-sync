@@ -1,11 +1,11 @@
 # How it works
 
-One program in Python with two jobs. It only uses what comes with Python. The server's contract is `docs/API.md` and `api/openapi.yaml` in
+One program in Python with two jobs. It only uses what comes with Python, apart from `cardcorpus --prepare`, which is run once by hand. The server's contract is `docs/API.md` and `api/openapi.yaml` in
 [kortopia-server](https://github.com/frankbille/kortopia-server).
 
 ```
 TCGdex's repository  ──> import (Mac) ──> sets, cards with references ──┐
-3 picture sources    ──> import (Mac) ──> pictures ─────────────────────┼──> Kortopia server
+4 picture sources    ──> import (Mac) ──> pictures ─────────────────────┼──> Kortopia server
 Cardmarket's file    ──> prices (Coolify) ──> prices ───────────────────┘
                               ^── cards and references, from the server
 ```
@@ -27,6 +27,7 @@ delivers them with the card, and the price job reads them back. So the container
 | `literals.py` | Reads the data out of TCGdex's TypeScript files, without running them |
 | `tcgdex.py` | Sets and cards from TCGdex's repository |
 | `pictures.py`, `cardcorpus.json` | Where a card's picture is, and fetching it |
+| `cardcorpus.py` | CardCorpus' bulk download: making the list of what is where in it, fetching single pictures out of it, and showing which cards have one |
 | `importer.py` | The import: compares with the server, asks before removing, delivers |
 
 The image only has the first seven, without `printings.py`. `.dockerignore` lists them: a new file for the price job must be added there.
@@ -103,21 +104,61 @@ A server without cards is a failure because it is one: somebody has to run the i
    A card whose file can't be read isn't gone, and neither is its set. It keeps its place among the others, and its product still counts as taken. If over 1 percent of the files can't be read, or a set's own file, nothing is changed at all.
 3. **Pictures.** The newest sets first, in groups of 90 cards: fetch, keep, deliver. Then the next. A group that is delivered is done, so stopping costs little.
 
-Pictures come from the same three places as in the app, the most trusted first:
+Pictures come from the same three places as in the app, and from a fourth for Japanese and Chinese. The most trusted first:
 
 | Source | What | Pace |
 |---|---|---|
 | TCGdex | Most of them. WebP in two sizes. Its `index.json` says which exist | 4 at a time, 10 a second |
 | images.pokemontcg.io | Some English sets that TCGdex lacks | 2 at a time, 2 a second |
 | CardCorpus | **Only the pictures listed in `cardcorpus.json`**, which are chosen by hand in the app | 1 a second |
+| CardCorpus' bulk download, on Hugging Face | Japanese and Chinese cards that TCGdex has no picture for, see [below](#cardcorpus) | 4 at a time, 10 a second |
 
-- The last two are PNG and AVIF, and are made into JPEG: PNG is five times as big as needed, and the server can't read AVIF. The server makes their small size.
+- All but TCGdex's are PNG and AVIF, and are made into JPEG: PNG is five times as big as needed, and the server can't read AVIF. The server makes their small size.
+- What is transparent becomes white. `sips` makes it black in an AVIF, so it is first drawn on white. That gives a picture with a wider range of colours, which has to be made ordinary again: the server doesn't look for that, and its small pictures would be pale.
 - A less trusted source is only used if the better one says that it has nothing. If the better one is busy or away, the card waits for the next run.
 - A source that turns us away or can't be reached for 30 minutes is left alone for the rest of the run, and the run fails at the end.
 - What wasn't there is asked for again after 30 days.
 - If TCGdex's list has less than 90 percent as many pictures as last time, no pictures are changed: the less trusted sources would take over. What we got from TCGdex once stays the first choice, also when the list forgets it.
-- When a new large picture comes without a small one and the server has an old small one, we make the small one and send it too. The server only makes one if it never got any.
+- When a new large picture comes without a small one and the server was given an old small one, we make the small one and send it too. The server only makes one if it never got any.
 - A picture is never removed from the server, also when its source no longer has it.
+
+### CardCorpus
+
+The pictures from [CardCorpus](https://cardcorpus.com) are the last choice. They stand in until there is a better one.
+
+**Getting them.** CardCorpus asks for its bulk download to be used: 43 parquet files, 22 GB with all languages. `cardcorpus --prepare` reads its lists and writes `cardcorpus.json.gz`: for each of our cards
+the width and checksum of its picture, and where in the files it is. That needs `pyarrow`, in a `.venv` that nothing else uses. From then on the ordinary import fetches only the pieces it needs, with nothing but Python.
+Each picture is kept when it is fetched, so a stopped run goes on, and its checksum has to be right.
+
+**Which picture is which card's** comes only from CardCorpus' own list of TCGdex's ids (`v1/ids/tcgdex.json` in its repository). Of a card's versions, the first is its ordinary one. No list is made, and the old one stays, if:
+
+- a list can't be read, or has pictures of less than 90 percent of a language's cards;
+- two cards have one picture. Only basic energies with letters for a number may look the same: they are printed alike for several sets;
+- a picture isn't in the files, or they are stored in another way.
+
+**Not used**: narrower than 250 pixels, the three cards in `LEFT_OUT`, and English cards, whose pictures are chosen by hand in the app.
+
+**What may replace what.** The import looks at the picture that the server has:
+
+| The server's picture | A picture from the bulk download | One from TCGdex |
+|---|---|---|
+| None | Is used, if TCGdex has none | Is used |
+| Came from the bulk download, by its checksum in `pictures.json` | Is used, if TCGdex has none | Replaces it |
+| One of TCGdex's wrong ones, by its checksum, while the card is in the list below | Replaces it | Isn't used |
+| Anything else, also when we don't know what | **Is never used**, whatever TCGdex says today | As always |
+
+If the folder was lost, the checksums are too. Then the small picture tells: TCGdex gives one, and for the others the server made it. So TCGdex's picture still replaces those.
+
+**TCGdex is wrong** about `ja/M1S-057` to `ja/M1S-092`: it has pictures of other cards in the set. They are in `WRONG_AT_TCGDEX`, and get CardCorpus' picture or none.
+Nobody notices by itself when TCGdex corrects them. Look at its pictures now and then, and take them out of the list when they are right: the next import then uses TCGdex's.
+(If `pictures.json` or the whole folder on the Mac was ever lost before that, it takes `import --set ja/M1S --again` once.)
+
+**A newer download.** Both revisions at the top of `cardcorpus.py` are fixed, so that a run gives the same each time. To move on:
+
+1. `REVISION` is the newest commit of the [pictures](https://huggingface.co/datasets/cardcorpus/pokemon-card-pictures/commits/main). Its README says which release of the dataset it matches.
+   `IDS_REVISION` is the commit of that release's tag in the [dataset](https://github.com/cardcorpus/pokemon-card-dataset/tags).
+2. Run `cardcorpus --prepare` with a `KORTOPIA_FOLDER` of your own, and compare the list with the old one: how many cards have another checksum. Look at some of those, and at the 36 and the three above.
+3. After the merge, run `cardcorpus --prepare` and the import. Only pictures that are different are fetched.
 
 ## Left out on purpose
 
@@ -129,6 +170,7 @@ Pictures come from the same three places as in the app, the most trusted first:
 ## Testing
 
 - `python3 -m unittest`: all rules, with invented cards and pretend servers. The pictures are drawn by the tests. It must also work with Python 3.9, which is `/usr/bin/python3` on a Mac.
+- `.venv/bin/python -m unittest tests.test_cardcorpus`: the same with `pyarrow` (see README.md), for the one test that reads a real parquet file. It is skipped without it, also on GitHub.
 - `scripts/tryout.py <image>`: both jobs against the server's published image and a PostgreSQL of its own, with invented data and sources. It covers what the pretend server can't: that the real one takes what we send.
 - `scripts/check_no_data.py`: looks at every file in the history. It is the first step on GitHub.
 - For trying by hand without the real sources: `KORTOPIA_PRICE_FILE` and `KORTOPIA_CARDS_FILE` are addresses to use in place of Cardmarket's and TCGdex's.
@@ -141,6 +183,8 @@ Measured on 28 December 2026 with all four languages:
 | Import, all 42,644 cards, first time | 12 s | 560 MB | 412 sets, 42,644 cards |
 | The same again | 8 s | 560 MB | nothing |
 | Pictures from TCGdex | about 9 a second | | 95 KB per card |
+| CardCorpus' list, 20,840 cards (30 December) | 45 s to 75 s | 430 MB | nothing |
+| Pictures from CardCorpus | about 8 a second | | 210 KB per card |
 | Prices, first time (43,952) | 5 s | 96 MB | 32,409 en, 11,543 ja |
 | The same again | 0.7 s | 74 MB | nothing |
 | The container while it waits | | 1 to 3 MB | |

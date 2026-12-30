@@ -3,6 +3,7 @@
   prices    The daily job. Fetches Cardmarket's price file, keeps it, and delivers what the cards cost
   health    Fails when no new prices have been delivered for some days
   import    Sets, cards and pictures. Run it on a Mac, when a new set is out
+  cardcorpus  Which cards have a picture from CardCorpus, and making the list that the import takes them from
 
 `kortopia-sync <one of them> --help` says more. README.md has the settings.
 """
@@ -23,7 +24,7 @@ LANGUAGES = "en,ja,zh-tw,zh-cn"
 
 def arguments(argv: list) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="kortopia-sync", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    commands = parser.add_subparsers(dest="command", required=True, metavar="prices | health | import")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="prices | health | import | cardcorpus")
     prices = commands.add_parser("prices", help="the daily job")
     prices.add_argument("--dry-run", action="store_true", help="say what would be delivered. Changes nothing, also not in the folder")
     prices.add_argument("--again", nargs="+", type=_day, metavar="DAY", help="work out the prices of a day, or from one day to another, again from the kept "
@@ -37,6 +38,9 @@ def arguments(argv: list) -> argparse.Namespace:
     imports.add_argument("--only", choices=["cards", "pictures"])
     imports.add_argument("--allow-removals", type=int, default=None, metavar="N", help="remove up to so many without asking")
     imports.add_argument("--again", action="store_true", help="compare every picture, also those the server has and this Mac doesn't")
+    corpus = commands.add_parser("cardcorpus", help="which cards have a picture from CardCorpus")
+    corpus.add_argument("--list", choices=["all", "small"], help="also show the cards, with the width of the picture they came from")
+    corpus.add_argument("--prepare", action="store_true", help="make the list that the import takes the pictures from. Once, and it needs pyarrow")
     result = parser.parse_args(argv)
     if result.command == "prices" and result.again and (len(result.again) > 2 or result.again[0] > result.again[-1]):
         parser.error("--again needs one day, or the first and the last")
@@ -87,12 +91,26 @@ def run(args: argparse.Namespace) -> list:
         held = files.lock(here)  # noqa: F841, held until the end
         again = (args.again[0], args.again[-1]) if args.again else None
         return Prices(here, there, args.dry_run, args.trust, **_price_file()).run(again)
+    if args.command == "cardcorpus":
+        return _cardcorpus(args)
     from .importer import Import
     languages = [name.strip() for name in (args.languages or os.environ.get("KORTOPIA_LANGUAGES") or LANGUAGES).split(",") if name.strip()]
     # A connection may be away for hours, as when a laptop is taken somewhere. Nothing is lost by waiting.
     here, there = folder(), server(patience=2 * 3600)
     held = files.lock(here)  # noqa: F841
     return Import(here, there, languages, args).run()
+
+
+def _cardcorpus(args: argparse.Namespace) -> list:
+    from . import cardcorpus, files, tcgdex
+    here = folder()
+    if args.prepare:
+        held = files.lock(here)  # noqa: F841
+        address = os.environ.get("KORTOPIA_CARDS_FILE") or tcgdex.REPOSITORY
+        cardcorpus.prepare(here, lambda: tcgdex.read(tcgdex.fetch(here, False, address), list(cardcorpus.LANGUAGES)).cards)
+    else:
+        cardcorpus.report(here, server(patience=300).images(), args.list)
+    return []
 
 
 def _price_file() -> dict:

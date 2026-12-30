@@ -60,6 +60,32 @@ The next time, only what is new is fetched and sent: without anything new that i
 | `--allow-removals 12` | Lets up to so many cards be removed or lose something without asking, also when it is more than a tenth |
 | `--again` | Compares every picture, also those that the server has and this Mac doesn't |
 
+### Pictures from CardCorpus
+
+TCGdex has no picture for about 11,200 Japanese and Chinese cards. [CardCorpus](https://cardcorpus.com) has nearly all of them, and its lists are CC BY 4.0.
+The import uses them when it has a list of where they are. That is made once, with a library that is only installed in a folder of this repository:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install --only-binary :all: -r scripts/cardcorpus.txt
+.venv/bin/python -m kortopia_sync cardcorpus --prepare
+./kortopia-sync import --only pictures
+```
+
+- The first three take 2 minutes and 200 MB, of which 150 MB is `.venv`. Delete `.venv` afterwards: the import doesn't need it.
+- The first import after that takes **about 25 minutes**, and longer if your connection is slower than 15 Mbit/s up. It fetches 0.7 GB, and sends and keeps 2.4 GB. It can be stopped like any other.
+- From then on there is nothing to remember. When TCGdex gets a picture for one of the cards, the ordinary import puts it in place of the one from CardCorpus, and never the other way round.
+- About 3,500 of them, nearly all Chinese, are less than 400 pixels wide.
+
+```sh
+./kortopia-sync cardcorpus                  # how many cards have a picture from CardCorpus, and how many of those are small
+./kortopia-sync cardcorpus --list small     # which ones, with the width. Or: all
+```
+
+**To stop using them**, delete `cardcorpus.json.gz` in the folder below. No new ones are then fetched. Those on the server stay until there is a better one, as the import never removes a picture.
+
+### What is kept
+
 Everything is kept in `~/Library/Application Support/kortopia-sync`. It can be deleted: then it is fetched again. Delete `pictures` in it to get only the space back.
 
 ## Prices every day, in Coolify

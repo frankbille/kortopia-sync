@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from . import tcgdex
+from . import cardcorpus, tcgdex
 from .pictures import Pictures, smaller
 from .problem import Problem
 from .server import Server, TooManyRefused
@@ -175,6 +175,8 @@ class Import:
         there: dict = collections.defaultdict(dict)
         for line in self.server.images():
             there[line["card"]][line["size"]] = line["sha256"]
+            if line.get("derived"):
+                there[line["card"]]["made there"] = True  # the small one, by the server
         on_server = {c["id"] for c in self.server.cards() if not c.get("removed")}
         order = {s["id"]: (self.languages.index(s["id"].split("/")[0]), -n) for n, s in enumerate(self.catalog.sets)}  # the newest sets first
 
@@ -183,8 +185,13 @@ class Import:
             id_, language = card["id"], card["id"].split("/")[0]
             if id_ not in on_server and not self.options.dry_run:
                 continue
-            found = pictures.candidates(id_, card["set"], self.catalog.series[card["set"]], index)
-            state = self._state(pictures, found, there.get(id_, {}))
+            series, has = self.catalog.series[card["set"]], there.get(id_, {})
+            found = pictures.candidates(id_, card["set"], series, index)
+            makeshift = pictures.is_makeshift(id_, card["set"], series, has.get("large"), not self.options.dry_run)
+            if "large" in has and not (makeshift and pictures.yields_to_bulk(id_, has["large"])):
+                # Whatever TCGdex says today, and also if it is away: this never takes the place of something better.
+                found = [c for c in found if c.source != cardcorpus.NAME]
+            state = self._state(pictures, found, has, makeshift)
             if state == "none":
                 none[language] += 1
             elif state == "delivered":
@@ -194,6 +201,10 @@ class Import:
         count = collections.Counter(i.split("/")[0] for i, _ in jobs)
         for language in self.languages:
             self.say(f"Pictures, {language}: {done[language]:,} cards have theirs, {count[language]:,} to look for, {none[language]:,} that no source has.")
+        if pictures.bulk is None and any(none[l] for l in cardcorpus.LANGUAGES):
+            self.say("CardCorpus has pictures of many of those. README.md says how to get them.")
+        elif pictures.bulk and pictures.bulk.revision != cardcorpus.REVISION:
+            self.say("This program knows a newer download from CardCorpus than the one in use. README.md says how to get it.")
         if self.options.dry_run or not jobs:
             return
 
@@ -220,8 +231,10 @@ class Import:
         for why in pictures.refused.values():
             self.problems.append(f"Pictures: {why}, so it was left alone. {len(missing):,} cards still lack a picture. Run again later")
 
-    def _state(self, pictures: Pictures, found: list, there: dict) -> str:
-        if "large" in there and (not found or not self.options.again and not pictures.remembers(found)):
+    def _state(self, pictures: Pictures, found: list, there: dict, makeshift: bool) -> str:
+        # A source that gives a small picture too didn't give what the server has, if the server had to make the small one, or has none.
+        poorer = makeshift or bool(found and found[0].small and ("small" not in there or there.get("made there")))
+        if "large" in there and (not found or not poorer and not self.options.again and not pictures.remembers(found)):
             return "delivered"  # From another Mac, or before the folder was lost. Fetching it all again would tell us little.
         for c in found:
             if have := pictures.checksum(c.source, c.large):
@@ -236,8 +249,8 @@ class Import:
         for card, c, there in chosen:
             files = [(kind, card, pictures.content(c.source, address)) for kind, address in (("large", c.large), ("small", c.small))
                      if address and (have := pictures.checksum(c.source, address)) and there.get(kind) != have]
-            if "small" in there and there.get("large") not in (None, pictures.checksum(c.source, c.large)) and not (c.small and pictures.checksum(c.source, c.small)):
-                # The server only makes the small one if it never got one, and the one it has is of the old picture.
+            if "small" in there and not there.get("made there") and there.get("large") not in (None, pictures.checksum(c.source, c.large)) and not (c.small and pictures.checksum(c.source, c.small)):
+                # The server only makes the small one if it never got one, and the one it got is of the old picture.
                 files.append(("small", card, smaller(pictures.content(c.source, c.large))))
             length = sum(len(content) for _, _, content in files)
             if batch and size + length > BYTES_AT_A_TIME:
