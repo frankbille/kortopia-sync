@@ -1,7 +1,7 @@
 # Kortopia sync: notes for Claude
 
 The program that fills the Kortopia server (`frankbille/kortopia-server`) with cards, pictures and prices. The server serves the app (`frankbille/kortopia`), for collectors of
-physical Pokémon cards: first of all the owner's child, later maybe more people than the family. One person looks after it.
+physical Pokémon cards in Denmark who trade face to face. It is for a small number of users, and one person looks after it.
 
 Read `docs/ARCHITECTURE.md` before changing code: structure, the price rules, tests and known pitfalls. `docs/DECISIONS.md` says why things are as they are.
 Keep those files, `README.md` and this one up to date in the same commit when something they describe changes.
@@ -86,7 +86,7 @@ the next issue. **A pull request with that label is never merged by the orchestr
 - a new source of cards, prices or pictures, or fetching faster or more than today;
 - anything that changes the ids of cards, or the names of versions, that exist already;
 - what may be removed from the server without a person agreeing, and how keys are handled;
-- updates of dependencies by Dependabot to a new major version. The others are merged like everything else.
+- major updates of dependencies by Renovate. Its small updates merge by themselves when all checks are green, and nobody has to review them.
 
 ## Pull requests
 
