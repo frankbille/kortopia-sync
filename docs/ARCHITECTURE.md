@@ -6,6 +6,7 @@ One program in Python with two jobs. It only uses what comes with Python, apart 
 ```
 TCGdex's repository  ──> import (Mac) ──> sets, cards with references ──┐
 4 picture sources    ──> import (Mac) ──> pictures ─────────────────────┼──> Kortopia server
+the app's cardtool   ──> import (Mac) ──> fingerprints of the pictures ─┤
 Cardmarket's file    ──> prices (Coolify) ──> prices ───────────────────┘
                               ^── cards and references, from the server
 ```
@@ -28,6 +29,7 @@ delivers them with the card, and the price job reads them back. So the container
 | `tcgdex.py` | Sets and cards from TCGdex's repository |
 | `pictures.py`, `cardcorpus.json` | Where a card's picture is, and fetching it |
 | `cardcorpus.py` | CardCorpus' bulk download: making the list of what is where in it, fetching single pictures out of it, and showing which cards have one |
+| `fingerprints.py` | Building the app's `cardtool`, and having it make the scanner's fingerprints |
 | `importer.py` | The import: compares with the server, asks before removing, delivers |
 
 The image only has the first seven, without `printings.py`. `.dockerignore` lists them: a new file for the price job must be added there.
@@ -103,6 +105,7 @@ A server without cards is a failure because it is one: somebody has to run the i
    If you say no, those cards stay just as they are, and the rest is delivered. Nobody to ask, or more than 10 percent of a language (and more than 20 cards): not done, and the run fails and says how to do it.
    A card whose file can't be read isn't gone, and neither is its set. It keeps its place among the others, and its product still counts as taken. If over 1 percent of the files can't be read, or a set's own file, nothing is changed at all.
 3. **Pictures.** The newest sets first, in groups of 90 cards: fetch, keep, deliver. Then the next. A group that is delivered is done, so stopping costs little.
+4. **Fingerprints** for the scanner, in groups of 2,000 cards: make, deliver. See [below](#fingerprints).
 
 Pictures come from the same three places as in the app, and from a fourth for Japanese and Chinese. The most trusted first:
 
@@ -160,6 +163,32 @@ Nobody notices by itself when TCGdex corrects them. Look at its pictures now and
 2. Run `cardcorpus --prepare` with a `KORTOPIA_FOLDER` of your own, and compare the list with the old one: how many cards have another checksum. Look at some of those, and at the 36 and the three above.
 3. After the merge, run `cardcorpus --prepare` and the import. Only pictures that are different are fetched.
 
+### Fingerprints
+
+The app's scanner compares what the camera sees with a fingerprint of each card's large picture. The app's own `cardtool` makes them, and there is only that one copy of the code. The server's `docs/API.md` says what a fingerprint is.
+
+**The tool.** `COMMIT` in `fingerprints.py` says which commit of [the app](https://github.com/frankbille/kortopia) it comes from. The first import that needs it fetches only `Packages/CardScanner` of that commit with git, builds it with Swift, and keeps
+the program in `cardtool/<commit>` in the folder. Git checks that it got exactly that commit. We give `cardtool index` a list of cards in the form it reads, where each "card" is a picture with its checksum as the id, and read the `.prints` files it writes.
+
+- **The method**, such as `vision2-crop1`, is read from what the tool writes, when it is built and again for everything it makes. If the server doesn't know it, nothing is made or sent, and the run fails and says so.
+- **To move to a newer cardtool**, change `COMMIT`. If it has another method, the server must know that one first. All fingerprints are then made again by themselves, and the old ones stay for the apps that use them.
+- **The size.** TCGdex's pictures are used as they are, 600 by 825. All others are scaled to that first, whatever their shape, because that is what the app does with them in `Tools/tcgdex.py`. It is a part of the method that `cardtool` can't see: if the
+  app ever changes it, `CardGeometry.version` has to be raised there too.
+- **Vision fails when several programs use it at once.** `cardtool` waits for its turn by a lock in the app's shared folder, and we give it that same lock. The import says when it waits.
+
+**Which cards.** All that the server has, in the languages of the run.
+
+- What the server's list has is compared with the large picture that the server has *now*. Only cards that lack a fingerprint, or have one of another picture, are made. So nothing is remembered between runs, and a stopped run goes on by itself.
+- **31 English cards have no picture anywhere**, and are printed with the artwork of others: the 30th Classic Collection and MEP 120. As in the app, they get the fingerprints of those cards' pictures, two of them for two cards (`BORROWED`). Their own picture wins on the day there is one.
+- **A fingerprint is never removed**, only replaced.
+- A picture that the server has and this Mac doesn't can't be used, as a sync key can't fetch pictures. The run then fails and names some. `import --again` fetches what TCGdex and the English sources have. It doesn't fetch those from CardCorpus' bulk download,
+  as nobody can know any more that they came from there. So keep `pictures` and `pictures.json` together.
+- A picture that `cardtool` can't read is left out, and the run fails and names the card. More than 10 at a time are not the pictures' fault, and stop it.
+
+Without Apple's command line tools, or on Linux, the import says that the fingerprints were left out, and is otherwise the same.
+
+**Small pictures** (3,513, nearly all in traditional Chinese) get a fingerprint too, as it is better than none. It is less sure: see [DECISIONS.md](DECISIONS.md#fingerprints-for-the-scanner).
+
 ## Left out on purpose
 
 - **TCG Pocket** (a game) and **jumbo** cards, as in the app. Two cards only have a price as jumbo, so they have none here (`mep-Museum`, `svp-500`).
@@ -171,6 +200,8 @@ Nobody notices by itself when TCGdex corrects them. Look at its pictures now and
 
 - `python3 -m unittest`: all rules, with invented cards and pretend servers. The pictures are drawn by the tests. It must also work with Python 3.9, which is `/usr/bin/python3` on a Mac.
 - `.venv/bin/python -m unittest tests.test_cardcorpus`: the same with `pyarrow` (see README.md), for the one test that reads a real parquet file. It is skipped without it, also on GitHub.
+- The tests of the fingerprints use a pretend `cardtool`, and never fetch or build the app's. After a change to `COMMIT` or to how pictures are given to it, run the app's own checks of the scanner with the fingerprints that the server got: "Checking the scanner" in its
+  `docs/ARCHITECTURE.md`. No answer may be wrong that was right.
 - `scripts/tryout.py <image>`: both jobs against the server's published image and a PostgreSQL of its own, with invented data and sources. It covers what the pretend server can't: that the real one takes what we send.
 - `scripts/check_no_data.py`: looks at every file in the history. It is the first step on GitHub.
 - For trying by hand without the real sources: `KORTOPIA_PRICE_FILE` and `KORTOPIA_CARDS_FILE` are addresses to use in place of Cardmarket's and TCGdex's.
@@ -185,6 +216,8 @@ Measured on 28 December 2026 with all four languages:
 | Pictures from TCGdex | about 9 a second | | 95 KB per card |
 | CardCorpus' list, 20,840 cards (30 December) | 45 s to 75 s | 430 MB | nothing |
 | Pictures from CardCorpus | about 8 a second | | 210 KB per card |
+| Fingerprints, all 42,628 cards, first time, with building the tool (30 December, M2 Max) | 6 min 38 s | | 132 MB |
+| The whole import without news, before and with fingerprints | 12 s, 12 s | | nothing |
 | Prices, first time (43,952) | 5 s | 96 MB | 32,409 en, 11,543 ja |
 | The same again | 0.7 s | 74 MB | nothing |
 | The container while it waits | | 1 to 3 MB | |

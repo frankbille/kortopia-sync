@@ -5,7 +5,7 @@ Fills the [Kortopia server](https://github.com/frankbille/kortopia-server) with 
 | | What it does | Where it runs | How often |
 |---|---|---|---|
 | `kortopia-sync prices` | Fetches Cardmarket's price file, keeps it, and delivers what the cards cost | In Coolify, in a container of 80 MB | Every day, by itself |
-| `kortopia-sync import` | Sets, cards and pictures in English, Japanese and Chinese | On your Mac | By hand, when a new set is out |
+| `kortopia-sync import` | Sets, cards, pictures and the scanner's fingerprints in English, Japanese and Chinese | On your Mac | By hand, when a new set is out |
 
 **This is only the program.** It holds no cards, prices or pictures, and none may ever be added. They belong to others.
 
@@ -17,7 +17,7 @@ Start with the import. The prices need to know the cards.
 ## Import cards and pictures from your Mac
 
 You need a Mac with Python 3.9 or newer. `python3 --version` tells, and if it is missing, macOS offers to install it with Apple's command line tools.
-Nothing else is installed. (On Linux it works too, with ImageMagick for some of the pictures.)
+Nothing else is installed. (On Linux it works too, with ImageMagick for some of the pictures, but without the fingerprints.)
 
 **Once:**
 
@@ -54,11 +54,25 @@ The next time, only what is new is fetched and sent: without anything new that i
 | Option | What it does |
 |---|---|
 | `--dry-run` | Shows what would be delivered. Changes nothing |
-| `--only cards`, `--only pictures` | Only the one half |
+| `--only cards`, `--only pictures`, `--only fingerprints` | Only that part |
 | `--set en/sv01` | Only this set. Capitals count |
 | `--languages en,ja` | Only these |
 | `--allow-removals 12` | Lets up to so many cards be removed or lose something without asking, also when it is more than a tenth |
 | `--again` | Compares every picture, also those that the server has and this Mac doesn't |
+
+### Fingerprints for the app's scanner
+
+The scanner knows a card by a fingerprint of its picture. The import makes them after the pictures, with the tool that belongs to the app. There is nothing to remember, if two things are in place:
+
+- **Apple's command line tools, version 26 or newer**, and macOS 26. All of Xcode isn't needed, but works too. `swift --version` must say 6.2 or more. Without them the import says that the fingerprints were left out, and does the rest.
+- **A server that takes them**, so update that first. Otherwise the import fails and says so, after the rest is delivered.
+
+The first time, the import fetches the tool from the app's repository and builds it, in under a minute. Then it makes and sends all 42,600 fingerprints, 132 MB, in **about 7 minutes** on an M2 Max, and longer if your connection is slower than 3 Mbit/s up.
+After that only new pictures are done, and a run without news takes no longer than before.
+
+- It says for each language how many cards can't be recognised by their picture, as there is none.
+- When the app gets a new way of making fingerprints, an import with the new version of this program makes all of them again, and says so. The server has to be updated first.
+- "Waiting: another program uses the app's scanner tool" is no fault. It goes on by itself.
 
 ### Pictures from CardCorpus
 
@@ -86,7 +100,8 @@ python3 -m venv .venv
 
 ### What is kept
 
-Everything is kept in `~/Library/Application Support/kortopia-sync`. It can be deleted: then it is fetched again. Delete `pictures` in it to get only the space back.
+Everything is kept in `~/Library/Application Support/kortopia-sync`. It can be deleted, and most of it is then fetched again when it is needed.
+But keep `pictures` and `pictures.json` if you have the space: new fingerprints can only be made of pictures that are there, and the server's pictures from CardCorpus' bulk download aren't fetched a second time.
 
 ## Prices every day, in Coolify
 

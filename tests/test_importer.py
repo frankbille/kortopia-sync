@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kortopia_sync import importer
+from kortopia_sync import fingerprints, importer
 from kortopia_sync.__main__ import arguments
 from kortopia_sync.server import Server
 
@@ -62,7 +62,9 @@ class ImportCase(unittest.TestCase):
         self.addCleanup(self.web.close)
         self.addCleanup(self.server.close)
         patches = [mock.patch.dict(os.environ, {"KORTOPIA_CARDS_FILE": self.web.url + "/cards.tar.gz"}),
-                   mock.patch.object(importer, "subprocess")]  # no caffeinate
+                   mock.patch.object(importer, "subprocess"),  # no caffeinate
+                   # The app's cardtool is never fetched or built here. test_fingerprints.py has a pretend one.
+                   mock.patch.object(fingerprints.Tool, "can_be_made", lambda tool: "this is a test")]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
