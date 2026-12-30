@@ -20,6 +20,7 @@ class CheckNoDataTest(unittest.TestCase):
         subprocess.run(["git", "-C", self.folder, *me, *args], check=True, capture_output=True)
 
     def commit(self, path, content):
+        os.makedirs(os.path.dirname(os.path.join(self.folder, path)), exist_ok=True)
         with open(os.path.join(self.folder, path), "wb") as f:
             f.write(content)
         self.git("add", "-A")
@@ -35,6 +36,17 @@ class CheckNoDataTest(unittest.TestCase):
     def test_what_is_refused(self):
         lines = b"".join(b'{"card": "en/moss1-%03d", "market": 25}\n' % n for n in range(50))
         for path, content in {"a.webp": b"x", "cards.json": b"{}", "a.txt": b"\x89PNG....", "b.txt": b"a" * 100_001, "c.txt": lines, "d.py": b"\0\0"}.items():
+            with self.subTest(path):
+                self.setUp()
+                self.commit(path, content)
+                code, text = self.check()
+                self.assertEqual(code, 1, text)
+                self.assertIn(path, text)
+
+    def test_the_settings_of_renovate_are_fine_while_they_are_small(self):
+        self.commit("renovate.json", b'{"extends": []}\n')
+        self.assertEqual(self.check()[0], 0)
+        for path, content in {"renovate.json": b" " * 5_001, "tests/renovate.json": b"{}", "renovate.json5.json": b"{}", "my-renovate.json": b"{}"}.items():
             with self.subTest(path):
                 self.setUp()
                 self.commit(path, content)

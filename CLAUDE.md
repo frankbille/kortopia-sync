@@ -86,7 +86,7 @@ the next issue. **A pull request with that label is never merged by the orchestr
 - a new source of cards, prices or pictures, or fetching faster or more than today;
 - anything that changes the ids of cards, or the names of versions, that exist already;
 - what may be removed from the server without a person agreeing, and how keys are handled;
-- updates of dependencies by Dependabot to a new major version. The others are merged like everything else.
+- major updates of dependencies by Renovate. Its small updates merge by themselves when all checks are green, and nobody has to review them.
 
 ## Pull requests
 

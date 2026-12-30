@@ -203,7 +203,7 @@ Without Apple's command line tools, or on Linux, the import says that the finger
 - The tests of the fingerprints use a pretend `cardtool`, and never fetch or build the app's. After a change to `COMMIT` or to how pictures are given to it, run the app's own checks of the scanner with the fingerprints that the server got: "Checking the scanner" in its
   `docs/ARCHITECTURE.md`. No answer may be wrong that was right.
 - `scripts/tryout.py <image>`: both jobs against the server's published image and a PostgreSQL of its own, with invented data and sources. It covers what the pretend server can't: that the real one takes what we send.
-- `scripts/check_no_data.py`: looks at every file in the history. It is the first step on GitHub.
+- `scripts/check_no_data.py`: looks at every file in the history. It is the first step on GitHub. Of `.json` files it allows only `cardcorpus.json`, and `renovate.json` while it is small.
 - For trying by hand without the real sources: `KORTOPIA_PRICE_FILE` and `KORTOPIA_CARDS_FILE` are addresses to use in place of Cardmarket's and TCGdex's.
 - After a change to the price rules, compare with the app on real cards, on your own machine, and delete the data afterwards.
 

@@ -8,6 +8,8 @@ import re, subprocess, sys
 LARGEST = 100_000
 # The one list that is allowed: 730 references to single pictures at CardCorpus, chosen by hand in the app. No pictures, names or prices.
 ALLOWED_JSON = {"kortopia_sync/cardcorpus.json"}
+# The settings of Renovate, which can only be read from a few names. Small, so that nothing else hides in it.
+SETTINGS, LARGEST_SETTINGS = "renovate.json", 5_000
 ENDINGS = re.compile(r"\.(png|jpe?g|webp|avif|gif|bmp|tiff?|heic|svg|ico|pdf|psd|zip|t?gz|tgz|xz|bz2|zst|7z|tar|csv|tsv|ndjson|jsonl|json|xml|sqlite3?|db|sql|"
                      r"dump|parquet|pkl|pickle|npy|bin|dat|log)$", re.I)
 BEGINNINGS = (b"\x89PNG", b"\xff\xd8\xff", b"RIFF", b"GIF8", b"\x1f\x8b", b"PK\x03\x04", b"SQLite format", b"\xfd7zXZ", b"BZh", b"%PDF")
@@ -23,7 +25,9 @@ def fault(path, size, content):
     """What is wrong with a file, or None."""
     if size > LARGEST:
         return f"has {size:,} bytes, and {LARGEST:,} is the most"
-    if ENDINGS.search(path) and path not in ALLOWED_JSON:
+    if path == SETTINGS and size > LARGEST_SETTINGS:
+        return f"has {size:,} bytes, and {LARGEST_SETTINGS:,} is the most for settings"
+    if ENDINGS.search(path) and path not in ALLOWED_JSON | {SETTINGS}:
         return "is a kind of file for pictures or data"
     if content.startswith(BEGINNINGS) or content[4:8] == b"ftyp" or b"\0" in content:
         return "isn't text"

@@ -159,6 +159,8 @@ The 27 are the Taiwanese energies that share pictures. The 74 are mostly the Eng
 - **What was tested is what is published.** The publishing job gets the built image and runs no code from the repository.
 - **The secrets for deploying are in the environment `production`**, which only `main` can use, as with the server.
 - **The deploy job can't check the result.** The program has no address to ask. The first line of each run says the version.
+- **Renovate updates the image of Python and the actions**, as `renovate.json` says. Small updates come once a month and merge by themselves when the checks are green. Major ones, and a new minor
+  version of Python, wait in the issue Dependency Dashboard until the owner ticks them. It can't tell when an update is a security fix here: its source, OSV, isn't asked about images and actions.
 
 ## Coolify
 

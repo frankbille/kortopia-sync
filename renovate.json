@@ -1,0 +1,37 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Small updates come once a month and merge by themselves. Everything else waits in the issue Dependency Dashboard until the owner ticks it.",
+  "extends": ["config:recommended"],
+  "schedule": ["* * 1 * *"],
+  "minimumReleaseAge": "7 days",
+  "minimumReleaseAgeBehaviour": "timestamp-required",
+  "internalChecksFilter": "strict",
+  "dependencyDashboardApproval": true,
+  "automergeStrategy": "squash",
+  "osvVulnerabilityAlerts": true,
+  "packageRules": [
+    {
+      "description": "Small updates share one pull request, which GitHub merges when all required checks are green.",
+      "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
+      "groupName": "dependencies",
+      "dependencyDashboardApproval": false,
+      "automerge": true
+    },
+    {
+      "description": "Below 1.0 a minor version may break things, so it waits like a major one.",
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^v?0\\./",
+      "groupName": null,
+      "dependencyDashboardApproval": true,
+      "automerge": false
+    },
+    {
+      "description": "A minor version of Python may break things too.",
+      "matchDepNames": ["python"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": null,
+      "dependencyDashboardApproval": true,
+      "automerge": false
+    }
+  ]
+}
