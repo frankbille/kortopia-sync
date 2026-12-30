@@ -120,6 +120,9 @@ For #2. Looked at on 30 December 2026.
 | The picture as we keep it | 0.93 (pokemontcg.io), 0.97 (CardCorpus) | One card is asked about that was recognised before |
 | Scaled with `sips` first (chosen) | 0.99 and 0.99 | As with the app's own |
 
+**Compared with the app's own fingerprints** of the English cards, 19,890 of 21,441 are the same (0.999 alike or more), and the rest are those that are scaled. Six are clearly others (0.70 to 0.86): `g1-28`, `g1-73`, `xy4-65`, `xy6-92`, `xy8-146` and
+`xy10-43`. Those in the app were made of the picture of the card with an `a` after its number, which TCGdex shows for them too, and ours are of the right picture. The app's checks of the scanner gave no other wrong answers than with its own.
+
 **Small pictures get a fingerprint.** 3,513 cards have a picture less than 400 pixels wide: 3,373 in traditional Chinese, which is 45% of them, 96 in Japanese and 44 in simplified Chinese. To see what that does, 1,500 English cards got a picture that was shrunk to the
 same sizes, and the app's `cardtool scan` tried 450 of them. The scanner wants 0.70 to know a card, and 0.05 more than the next one:
 
