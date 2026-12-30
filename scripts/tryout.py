@@ -5,15 +5,15 @@
 
 It needs Docker. The server gets a PostgreSQL database of its own. The script makes containers, a network and a volume of its own, and removes them again.
 """
-import datetime, json, os, secrets, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request, zlib
+import base64, datetime, hashlib, json, os, secrets, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request, zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from http.server import ThreadingHTTPServer  # noqa: E402
-from kortopia_sync import __main__ as program, pictures  # noqa: E402
+from kortopia_sync import __main__ as program, fingerprints, pictures  # noqa: E402
 from kortopia_sync.importer import Import  # noqa: E402
 from kortopia_sync.server import Server  # noqa: E402
-from tests import pretend, repository  # noqa: E402
+from tests import pretend, repository, test_fingerprints  # noqa: E402
 
 IMAGE = sys.argv[1] if len(sys.argv) > 1 else "ghcr.io/frankbille/kortopia-sync:try"
 SERVER_IMAGE = "ghcr.io/frankbille/kortopia-server:latest"
@@ -87,12 +87,21 @@ def cards(more=False):
                                                      name=both("Moss"))], name=both("Hollow"), asian=True)])
 
 
-def bring_in(folder):
-    """The import, as it runs on a Mac, but with the pretend sources."""
+def fingerprints_of(language, method="vision2-crop1"):
+    """As the app gets them."""
+    found = call(f"/changes/fingerprints?method={method}&language={language}", key=ADMIN)["cards"]
+    return {line["card"]: [base64.b64decode(data) for data in line["fingerprints"]] for line in found}
+
+
+def bring_in(folder, crop=1, fails=None, again=False):
+    """The import, as it runs on a Mac, but with pretend sources and a pretend cardtool."""
     said = []
-    options = program.arguments(["import", "--languages", "en,ja,zh-tw"])
+    tool = fingerprints.Tool(folder, said.append)
+    test_fingerprints.install(tool.binary, test_fingerprints.cardtool(crop))
+    (tool.here / "method").write_text(f"vision2-crop{crop}")
+    options = program.arguments(["import", "--languages", "en,ja,zh-tw", *(["--again"] if again else [])])
     problems = Import(folder, Server(f"http://localhost:{PORT}", MAC_KEY), ["en", "ja", "zh-tw"], options, say=said.append, ask=lambda q: False).run()
-    assert not problems, (problems, said)
+    assert [p for p in problems if fails and fails in p] if fails else not problems, (problems, said)
     return "\n".join(said)
 
 
@@ -157,11 +166,27 @@ def go():
         for n in ("1", "2"):
             for size in ("high", "low"):
                 WEB.paths[f"/en/hollow/moss1/{n}/{size}.webp"] = picture(int(n) * 40 + len(size))
-        assert "4 new cards" in bring_in(Path(folder))
-        assert "0 new cards" in bring_in(Path(folder))
+        said = bring_in(Path(folder))
+        assert "4 new cards" in said and "Delivered 2 fingerprints of 2 cards" in said, said
+        said = bring_in(Path(folder))
+        assert "0 new cards" in said and "2 cards have theirs, 0 to make" in said and "Delivered" not in said, said
         card = call("/sets/en/moss1", key=ADMIN)["cards"][0]
         assert card["name"] == "Pebblit" and set(card["images"]) == {"small", "large"} and card["versions"] == ["normal", "reverse"], card
         step("the import delivers cards and pictures, and nothing the second time")
+
+        made = {f"en/moss1-{n}": [hashlib.sha256(WEB.paths[f"/en/hollow/moss1/{n}/high.webp"]).digest() * 96] for n in ("1", "2")}
+        assert fingerprints_of("en") == made and fingerprints_of("ja") == {}, "the fingerprints aren't those of the pictures"
+        WEB.paths["/en/hollow/moss1/2/high.webp"] = picture(200)
+        (Path(folder) / "pictures.json").unlink()
+        for kept in (Path(folder) / "pictures").rglob("*"):
+            if kept.is_file() and hashlib.sha256(kept.read_bytes()).digest() * 96 == made["en/moss1-2"][0]:
+                kept.unlink()
+        said = bring_in(Path(folder), again=True)
+        made["en/moss1-2"] = [hashlib.sha256(picture(200)).digest() * 96]
+        assert "Delivered 1 fingerprints of 1 cards" in said and fingerprints_of("en") == made, said
+        bring_in(Path(folder), crop=99, fails="doesn't know fingerprints made the way vision2-crop99")
+        assert fingerprints_of("en") == made
+        step("and the scanner's fingerprints, a new one for a new picture, and none that the server doesn't know the way of")
 
         sync("prices", says=["4 prices", "OK"])
         assert price("en/moss1-1", "normal") == (25, 2, YESTERDAY.isoformat())
@@ -219,6 +244,8 @@ WEB = pretend.PretendWeb()
 os.environ["KORTOPIA_CARDS_FILE"] = WEB.url + "/cards.tar.gz"
 pictures.SOURCES = {"tcgdex": pictures.Source("tcgdex", WEB.url, 4, 0)}
 pictures.jpeg = lambda content, kind: content  # the server takes PNG, and not every machine can convert it
+os.environ["KORTOPIA_SHARED"] = "/there-is-no-such-folder"  # the pretend cardtool needn't wait for the app's own
+fingerprints.as_the_app_has_them = lambda kept, folder: kept  # nor scale it
 try:
     go()
     print(f"All of it worked, in {time.monotonic() - START:.0f} seconds")

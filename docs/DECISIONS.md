@@ -12,6 +12,7 @@ What was chosen for the first version, why, and what was turned down. Looked up 
 | Prices from | Cardmarket's price file | Free, daily, in euro, and what the app uses |
 | Which product is which version | Worked out by the import, stored on the server as references | The price job then needs no card data |
 | Old price files | All kept, packed | They can't be fetched again, and rules can turn out to be wrong |
+| The scanner's fingerprints | Made by the app's `cardtool`, built from a fixed commit | One copy of the code, and Git proves which |
 | Storage | Files in a folder | One writer and small amounts: a database would only be more to look after |
 | Watch | A second scheduled task | Coolify tells about failed tasks, but not about an unhealthy container |
 
@@ -97,6 +98,56 @@ Instead, TCGdex turned out to have the pictures of other cards for `ja/M1S-057` 
 - **A picture from CardCorpus only replaces what is known to be from CardCorpus, or known to be wrong.** So nothing that TCGdex answers, or doesn't, can make it take the place of a better one.
 - **CardCorpus gives no licence** to the pictures: they are shared "for research and for identifying cards". Its lists are CC BY 4.0, and the README credits it with a link.
 
+## Fingerprints for the scanner
+
+For #2. Looked at on 30 December 2026.
+
+**`cardtool index` was enough as it is.** It reads a list of cards that any program may write, and doesn't care what language they are. So nothing had to change in the app.
+
+| How to use the app's code | |
+|---|---|
+| **Fetch a fixed commit with Git, and build it on the Mac** (chosen) | 0.5 MB and under a minute, once. The commit is one line here, and Git checks it. Apple's command line tools are enough, without all of Xcode |
+| A Git submodule | The same, but each `git clone` and `git pull` needs one more command that is easy to forget, and it fetches the app's whole repository |
+| A packed copy from GitHub | 68 MB, as the app's card data is in it |
+| The copy of the app that is on the Mac already | Nobody knows which version that is |
+| A program that is built on GitHub | Needs publishing, and signing or a warning from macOS |
+| Our own code for it | Must be exactly the same forever. Forbidden by the issue |
+
+**The pictures are scaled as the app does it.** The app makes all pictures that aren't TCGdex's 600 by 825 with ImageMagick first. We do it with `sips`, which every Mac has. For the 1,551 English cards this is about, compared with fingerprints made of the app's own files:
+
+| | How alike, median | The app's 48 saved photos |
+|---|---|---|
+| The picture as we keep it | 0.93 (pokemontcg.io), 0.97 (CardCorpus) | One card is asked about that was recognised before |
+| Scaled with `sips` first (chosen) | 0.99 and 0.99 | As with the app's own |
+
+**Small pictures get a fingerprint.** 3,513 cards have a picture less than 400 pixels wide: 3,373 in traditional Chinese, which is 45% of them, 96 in Japanese and 44 in simplified Chinese. To see what that does, 1,500 English cards got a picture that was shrunk to the
+same sizes, and the app's `cardtool scan` tried 450 of them. The scanner wants 0.70 to know a card, and 0.05 more than the next one:
+
+| The card's fingerprint is of | Right | Asked | Undecided | Wrong |
+|---|---|---|---|---|
+| The large picture | 433 | 13 | 4 | 0 |
+| A small one, scaled up to 600 by 825 (chosen) | 437 | 9 | 2 | 2 |
+| A small one, as it is | 437 | 8 | 2 | 3 |
+| Nothing: the card isn't in the data (300 tried) | | 5 | 285 | 10 |
+
+- A fingerprint moves to 0.85 to 0.87 from that of the same picture in full size (median). No card came below 0.79 in 99 of 100. But the nearest *other* card is often as near as that, at 0.82 to 0.88.
+- The wrong ones are cards with the same artwork as another card that has a large picture. The scanner then thinks it is that one, and doesn't see that the two are alike, as they are less than 0.80 or 0.90 alike.
+- Leaving the small ones out is worse: 3% are then taken for another card, and none are recognised.
+- **What would help**: better pictures, which nobody has today, or that the app asks instead of deciding by the artwork alone when one of the cards it could be has a small picture. For that the server would have to say which they are, one more field for each fingerprint.
+  That belongs to the app's #21.
+
+**Many cards look alike**, more so across languages. This is for the app to handle:
+
+| | English | Japanese | Traditional Chinese | Simplified Chinese |
+|---|---|---|---|---|
+| Fingerprints, one for each card but two | 21,441 | 13,711 | 7,430 | 48 |
+| Cards without one | 0 | 10 | 6 | 0 |
+| Exactly the same as another card in the same language | 74 | 0 | 27 | 0 |
+| Artwork at least 0.90 alike (the app's limit for "the same artwork") with another card in the same language | 2,708 | 3,791 | 3,540 | 4 |
+| The same with a card in another language | 5,250 | 6,961 | 3,343 | 5 |
+| Artwork and whole card at least 0.95 alike with a card in another language, so within the scanner's 0.05 | 18 | 2,165 | 2,052 | 0 |
+
+The 27 are the Taiwanese energies that share pictures. The 74 are mostly the English cards that borrow a picture, with those they borrow from.
 ## GitHub
 
 - **The code and the image are public, the content isn't.** The image holds only the price job. Coolify then needs no login to fetch it, and GitHub's machines are free.
