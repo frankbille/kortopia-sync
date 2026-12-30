@@ -74,6 +74,7 @@ class Download:
         self._sites = {address: self.site}
         self._found: dict = {}  # file -> (site, path) that Hugging Face sent us to
         self._lock = threading.Lock()
+        self._away = ""  # why, if Hugging Face couldn't be reached. Waiting for it once is enough
 
     def stop(self) -> None:
         for site in list(self._sites.values()):
@@ -121,8 +122,14 @@ class Download:
 
     def _place(self, file: str) -> tuple:
         with self._lock:
+            if self._away:
+                raise Refused(self._away)
             if file not in self._found:
-                answer = self.site.ask(self.start + file, {"Range": "bytes=0-0"})
+                try:
+                    answer = self.site.ask(self.start + file, {"Range": "bytes=0-0"})
+                except Refused as e:
+                    self._away = str(e)
+                    raise
                 place = urllib.parse.urlsplit(answer.headers.get("Location") or "")
                 if answer.status not in (301, 302, 303, 307, 308) or place.scheme != ("https" if self.site.secure else "http") or not place.netloc:
                     raise Refused(f"CardCorpus' download isn't on {self.host} as it was (it answered {answer.status})")

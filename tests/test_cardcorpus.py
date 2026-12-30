@@ -329,6 +329,45 @@ class WrongAtTcgdex(ImportingCase):
         self.assertEqual(self.go(), [])
         self.assertEqual((self.has("1"), self.has("1", "small")), (webp("right high 1"), webp("right low 1")))
 
+    def right_after_the_list(self):
+        self.tcgdex_gives("1", "right")
+        self.assertEqual(self.go(), [])
+        self.assertEqual((self.has("1"), self.has("1", "small")), (webp("right high 1"), webp("right low 1")))
+
+    def test_nor_when_the_server_was_emptied(self):
+        self.from_an_earlier_run()
+        self.server.images.clear()
+        with self.known_to_be_wrong():
+            self.assertEqual(self.go(), [])
+            self.assertEqual(self.has("1"), delivered("one"))
+        self.right_after_the_list()
+
+    def test_wrong_ones_that_could_not_be_replaced_give_way_later(self):
+        self.from_an_earlier_run()
+        self.lose("list")
+        with self.known_to_be_wrong():
+            self.assertEqual(self.go(), [])
+            self.assertEqual(self.has("1"), webp("wrong high 1"))
+        self.right_after_the_list()
+
+    def test_the_kept_one_is_the_wrong_one_and_not_what_tcgdex_has_now(self):
+        self.from_an_earlier_run()
+        (self.folder / "pictures.json").unlink()
+        self.tcgdex_gives("1", "right")
+        with self.known_to_be_wrong():
+            self.both_replaced()
+        self.right_after_the_list()
+
+    def test_what_is_not_the_wrong_one_is_only_looked_at_once(self):
+        self.corpus_has({"ja/koke1-1": ("one", 500)})
+        self.assertEqual(self.go("--only", "cards"), [])
+        self.put("1", webp("from somewhere"))
+        with self.known_to_be_wrong():
+            self.assertEqual(self.go(), [])
+            self.again()
+            self.assertEqual(self.go(), [])
+        self.assertEqual([r for r in self.requested() if r != "/tcgdex/index.json"], [])
+
     def test_a_dry_run_removes_and_fetches_nothing(self):
         self.from_an_earlier_run()
         kept = {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file()}
@@ -353,6 +392,16 @@ class Downloading(ImportingCase):
         self.assertEqual(self.go(), [])
         self.assertEqual(self.has("1"), delivered("one"))
         self.assertEqual(len([r for r in self.requested() if r.startswith(cardcorpus.DATASET)]), 2)
+
+    def test_hugging_face_is_only_waited_for_once(self):
+        self.japanese("1", "2", "3", "4")
+        self.tcgdex_lists("2")
+        self.corpus_has({f"ja/koke1-{n}": (f"seed {n}", 500) for n in "134"})
+        for path in [p for p in self.web.paths if p.startswith("/datasets")]:
+            self.web.paths[path] = (503, {"Retry-After": "3600"}, b"")
+        self.assertIn("left alone", " ".join(self.go()))
+        self.assertEqual(self.has("2"), webp("tcgdex high 2"))
+        self.assertEqual(len([r for r in self.requested() if r.startswith("/datasets")]), 1)
 
     def test_a_download_that_is_not_right(self):
         def one_byte_off(handler):

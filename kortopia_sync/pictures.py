@@ -129,30 +129,41 @@ class Pictures:
             found.append(Candidate(cardcorpus.NAME, checksum, None))
         return found
 
-    def is_makeshift(self, card: str, set_: str, series: str, there: str, look: bool) -> bool:
+    def is_makeshift(self, card: str, set_: str, series: str, there: Optional[str], look: bool) -> bool:
         """Whether the server's large picture, with the checksum `there`, is from CardCorpus' bulk download, or a wrong one of TCGdex's.
 
         Only then may a picture from the bulk download take its place. Anything else is better, also when we don't know where it is from.
         Without `look`, nothing is fetched or removed.
         """
-        mine = self.bulk.cards.get(card, (0, ""))[1] if self.bulk else ""
-        if there == self.checksum(cardcorpus.NAME, mine) or any(name.startswith(cardcorpus.NAME + " ") for name in self._gave(there)):
-            return True
-        if card not in WRONG_AT_TCGDEX or card.startswith("en/"):
-            return False
         place = f"/{set_.split('/')[0]}/{series}/{set_.split('/')[1]}/{card[len(set_) + 1:]}"
-        name, wrong = f"tcgdex {place}/high.webp", self.known.get(f"wrong {place}")
-        if not wrong:
-            if look and self.bulk and name not in self.known:
-                self._fetch("tcgdex", place + "/high.webp")
-            wrong = self.known.get(name, "")
-        if look and len(wrong) == 64:
-            # Only its checksum is kept. The picture itself would be used on the day when TCGdex has the right one.
-            self.known[f"wrong {place}"] = wrong
-            for address in (place + "/high.webp", place + "/low.webp"):
-                self.known.pop(f"tcgdex {address}", None)
-                self._path("tcgdex", address).unlink(missing_ok=True)
-        return wrong == there
+        high, wrong = place + "/high.webp", card in WRONG_AT_TCGDEX and not card.startswith("en/")
+        if wrong and not look:
+            return there is not None and (self._is_from_bulk(card, there) or there in (self.known.get(f"wrong {place}"), self.known.get(f"tcgdex {high}")))
+        if wrong and (kept := self.checksum("tcgdex", high) or self.known.get(f"tcgdex {high}", "")):
+            self._set_aside(place, kept)
+        if there is None:
+            return False
+        if self._is_from_bulk(card, there) or self.known.get(f"wrong {place}") == there:
+            return True
+        if not wrong or not self.bulk or self.known.get(f"looked at {place}") == there:
+            return False
+        # The folder was lost. TCGdex tells whether this is its wrong one.
+        if self._fetch("tcgdex", high):
+            self.known[f"looked at {place}"] = there
+            self._set_aside(place, there if self.checksum("tcgdex", high) == there else "")
+        return self.known.get(f"wrong {place}") == there
+
+    def _set_aside(self, place: str, checksum: str) -> None:
+        """Only the checksum of a wrong picture of TCGdex's is kept. The picture itself would be used on the day when TCGdex has the right one."""
+        if len(checksum) == 64:
+            self.known[f"wrong {place}"] = checksum
+        for address in (place + "/high.webp", place + "/low.webp"):
+            self.known.pop(f"tcgdex {address}", None)
+            self._path("tcgdex", address).unlink(missing_ok=True)
+
+    def _is_from_bulk(self, card: str, checksum: str) -> bool:
+        mine = self.bulk.cards.get(card, (0, ""))[1] if self.bulk else ""
+        return checksum == self.checksum(cardcorpus.NAME, mine) or any(name.startswith(cardcorpus.NAME + " ") for name in self._gave(checksum))
 
     def _gave(self, checksum: str) -> list:
         """The addresses that gave a picture."""

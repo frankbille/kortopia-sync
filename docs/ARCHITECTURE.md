@@ -151,7 +151,7 @@ If the folder was lost, the checksums are too. Then the small picture tells: TCG
 
 **TCGdex is wrong** about `ja/M1S-057` to `ja/M1S-092`: it has pictures of other cards in the set. They are in `WRONG_AT_TCGDEX`, and get CardCorpus' picture or none.
 Nobody notices by itself when TCGdex corrects them. Look at its pictures now and then, and take them out of the list when they are right: the next import then uses TCGdex's.
-(If the folder on the Mac was lost since they were replaced, that takes `import --set ja/M1S --again` once.)
+(If `pictures.json` or the whole folder on the Mac was lost since they were replaced, that takes `import --set ja/M1S --again` once.)
 
 **A newer download.** Both revisions at the top of `cardcorpus.py` are fixed, so that a run gives the same each time. To move on:
 

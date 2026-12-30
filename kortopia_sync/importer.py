@@ -187,7 +187,7 @@ class Import:
                 continue
             series, has = self.catalog.series[card["set"]], there.get(id_, {})
             found = pictures.candidates(id_, card["set"], series, index)
-            makeshift = "large" in has and pictures.is_makeshift(id_, card["set"], series, has["large"], not self.options.dry_run)
+            makeshift = pictures.is_makeshift(id_, card["set"], series, has.get("large"), not self.options.dry_run)
             if "large" in has and not makeshift:
                 # Whatever TCGdex says today, and also if it is away: this never takes the place of something better.
                 found = [c for c in found if c.source != cardcorpus.NAME]
