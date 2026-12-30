@@ -144,14 +144,14 @@ Each picture is kept when it is fetched, so a stopped run goes on, and its check
 |---|---|---|
 | None | Is used, if TCGdex has none | Is used |
 | Came from the bulk download, by its checksum in `pictures.json` | Is used, if TCGdex has none | Replaces it |
-| One of TCGdex's wrong ones, by its checksum | Replaces it | Isn't used |
+| One of TCGdex's wrong ones, by its checksum, while the card is in the list below | Replaces it | Isn't used |
 | Anything else, also when we don't know what | **Is never used**, whatever TCGdex says today | As always |
 
 If the folder was lost, the checksums are too. Then the small picture tells: TCGdex gives one, and for the others the server made it. So TCGdex's picture still replaces those.
 
 **TCGdex is wrong** about `ja/M1S-057` to `ja/M1S-092`: it has pictures of other cards in the set. They are in `WRONG_AT_TCGDEX`, and get CardCorpus' picture or none.
 Nobody notices by itself when TCGdex corrects them. Look at its pictures now and then, and take them out of the list when they are right: the next import then uses TCGdex's.
-(If `pictures.json` or the whole folder on the Mac was lost since they were replaced, that takes `import --set ja/M1S --again` once.)
+(If `pictures.json` or the whole folder on the Mac was ever lost before that, it takes `import --set ja/M1S --again` once.)
 
 **A newer download.** Both revisions at the top of `cardcorpus.py` are fixed, so that a run gives the same each time. To move on:
 

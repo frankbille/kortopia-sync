@@ -350,6 +350,21 @@ class WrongAtTcgdex(ImportingCase):
             self.assertEqual(self.has("1"), webp("wrong high 1"))
         self.right_after_the_list()
 
+    def test_one_that_was_right_after_all_stays(self):
+        self.from_an_earlier_run()
+        self.lose("list")
+        with self.known_to_be_wrong():
+            self.assertEqual(self.go(), [])  # written down as wrong, but there is nothing to replace it with
+        self.corpus_has(self.listed)
+        there = dict(self.server.images)
+        for lists in ((), ("1",)):  # TCGdex's list lacks it, or has it and the picture is away
+            self.tcgdex_lists(*lists)
+            self.web.paths[TCGDEX.format("1", "high")] = (404, {}, b"")
+            for options in ((), ("--again",)):
+                with self.subTest(lists=lists, options=options):
+                    self.assertEqual(self.go(*options), [])
+                    self.assertEqual(self.server.images, there)
+
     def test_the_kept_one_is_the_wrong_one_and_not_what_tcgdex_has_now(self):
         self.from_an_earlier_run()
         (self.folder / "pictures.json").unlink()

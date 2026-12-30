@@ -132,8 +132,7 @@ class Pictures:
     def is_makeshift(self, card: str, set_: str, series: str, there: Optional[str], look: bool) -> bool:
         """Whether the server's large picture, with the checksum `there`, is from CardCorpus' bulk download, or a wrong one of TCGdex's.
 
-        Only then may a picture from the bulk download take its place. Anything else is better, also when we don't know where it is from.
-        Without `look`, nothing is fetched or removed.
+        Then a better source is asked again. Without `look`, nothing is fetched or removed.
         """
         place = f"/{set_.split('/')[0]}/{series}/{set_.split('/')[1]}/{card[len(set_) + 1:]}"
         high, wrong = place + "/high.webp", card in WRONG_AT_TCGDEX and not card.startswith("en/")
@@ -152,6 +151,13 @@ class Pictures:
             self.known[f"looked at {place}"] = there
             self._set_aside(place, there if self.checksum("tcgdex", high) == there else "")
         return self.known.get(f"wrong {place}") == there
+
+    def yields_to_bulk(self, card: str, there: str) -> bool:
+        """Whether a makeshift may be replaced by a picture from the bulk download. Anything else is better, also when we don't know where it is from.
+
+        A card that isn't in the list of wrong ones any more may have been right all the time. Then only TCGdex itself replaces what it gave.
+        """
+        return card in WRONG_AT_TCGDEX or self._is_from_bulk(card, there)
 
     def _set_aside(self, place: str, checksum: str) -> None:
         """Only the checksum of a wrong picture of TCGdex's is kept. The picture itself would be used on the day when TCGdex has the right one."""
