@@ -101,7 +101,7 @@ Instead, TCGdex turned out to have the pictures of other cards for `ja/M1S-057` 
 ### Scrydex
 
 **The owner chose it on 30 December 2026, for the 30 pictures of the 30th Classic Collection (`en/30th-c`) and nothing else.** No other source has them. The originals' pictures can't stand in for them:
-the reprints have a gold border and a large logo with "30", and Charizard has another background. (The two halves of the LEGEND share one logo, on `en/30th-c-019`.)
+the reprints have a gold border and a large logo with "30", and `en/30th-c-001` has another background too. (`en/30th-c-019` and `020` are the two halves of one picture, and only the first has the logo.)
 
 - **Its permission to show and store pictures is written for users of its paid API**, and we aren't one. The pictures themselves are open, without an account or a key.
 - **The addresses** are those in the Pokémon TCG API's [public list](https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/me55c.json). They follow the number printed on the card, with a letter where several cards
