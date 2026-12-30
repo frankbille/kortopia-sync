@@ -1,4 +1,4 @@
-"""Pictures of the cards, from the same three sources as the app, the most trusted first. docs/ARCHITECTURE.md says why these.
+"""Pictures of the cards, the most trusted source first. docs/ARCHITECTURE.md says why these.
 
 A picture is fetched once and kept in the folder. The name of the file is made of its address, so a card's id is never part of a path, and a
 better source never overwrites what another one gave.
@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 from typing import NamedTuple, Optional
 
-from . import files
+from . import cardcorpus, files
 from .problem import Problem
 from .web import Refused, Site
 
@@ -25,6 +25,8 @@ INDEX = "/index.json"
 NOT_IN_THE_LIST = {"en/30th", "en/me06"}
 # TCGdex shows the alternate artwork ("28a") for these too.
 WRONG_AT_TCGDEX = {"en/g1-28", "en/g1-73", "en/xy4-65", "en/xy6-92", "en/xy8-146", "en/xy10-43"}
+# TCGdex has the pictures of other cards of the set for these. Seen in December 2026. When it has the right ones, take this away.
+WRONG_AT_TCGDEX |= {f"ja/M1S-{n:03}" for n in range(57, 93)}
 ASK_AGAIN_DAYS = 30  # for a picture that wasn't there
 SMALLEST = 1000  # bytes
 SHRINKS = 0.9  # A list with less than this part of the pictures it had is taken for a broken one
@@ -61,6 +63,7 @@ SOURCES = {s.name: s for s in (
     Source("tcgdex", "https://assets.tcgdex.net", 4, 0.1),
     Source("pokemontcg", "https://images.pokemontcg.io", 2, 0.5),
     Source("cardcorpus", "https://img.cardcorpus.com", 1, 1.0),  # run by volunteers, who ask not to be crawled
+    Source(cardcorpus.NAME, cardcorpus.HUGGING_FACE, cardcorpus.WORKERS, cardcorpus.PAUSE),  # their bulk download, which they ask to be used
 )}
 
 
@@ -77,11 +80,16 @@ class Pictures:
         self.about = folder / "pictures.json"
         self.known: dict = files.read_json(self.about, {})
         self.sites = {name: Site(s.address, pause=s.pause, patience=PATIENCE) for name, s in self.sources.items()}
+        self.bulk = cardcorpus.read(folder) if cardcorpus.NAME in self.sources else None
+        if self.bulk:
+            source = self.sources[cardcorpus.NAME]
+            self.sites[source.name] = cardcorpus.Download(source.address, self.bulk.revision, self.bulk.places, source.pause, PATIENCE)
         self.refused: dict = {}  # source -> why. It is left alone for the rest of the run
         self.corpus = json.loads((Path(__file__).parent / "cardcorpus.json").read_text())
         self.pool = concurrent.futures.ThreadPoolExecutor(sum(s.workers for s in self.sources.values()))
         self._turns = {name: threading.Semaphore(s.workers) for name, s in self.sources.items()}
         self.strange: list = []
+        self._by_checksum: Optional[dict] = None
 
     def index(self) -> dict:
         """TCGdex's list of its pictures: language -> series -> set -> number."""
@@ -107,7 +115,7 @@ class Pictures:
         number, own_id = card[len(set_) + 1:], card.split("/")[1]
         found = []
         listed = number in index.get(language, {}).get(series, {}).get(set_id, {})
-        path = f"/{language}/{series}/{set_id}/{number}"
+        path = f"/{language}/{series}/{set_id}/{number}"  # as in `is_makeshift`
         # What we got from there before stays the best, also when the list has forgotten it.
         if (listed or set_ in NOT_IN_THE_LIST or self._path("tcgdex", path + "/high.webp").exists()) and card not in WRONG_AT_TCGDEX:
             found.append(Candidate("tcgdex", path + "/high.webp", path + "/low.webp"))
@@ -116,7 +124,43 @@ class Pictures:
                 found.append(Candidate("pokemontcg", "/{}/{}_hires.png".format(*there), None))
             if own_id in self.corpus:
                 found.append(Candidate("cardcorpus", f"/s1/960/{self.corpus[own_id]}.avif", None))
+        width, checksum = self.bulk.cards.get(card, (0, "")) if self.bulk else (0, "")
+        if width >= cardcorpus.NARROWEST and card not in cardcorpus.LEFT_OUT:
+            found.append(Candidate(cardcorpus.NAME, checksum, None))
         return found
+
+    def is_makeshift(self, card: str, set_: str, series: str, there: str, look: bool) -> bool:
+        """Whether the server's large picture, with the checksum `there`, is from CardCorpus' bulk download, or a wrong one of TCGdex's.
+
+        Only then may a picture from the bulk download take its place. Anything else is better, also when we don't know where it is from.
+        Without `look`, nothing is fetched or removed.
+        """
+        mine = self.bulk.cards.get(card, (0, ""))[1] if self.bulk else ""
+        if there == self.checksum(cardcorpus.NAME, mine) or any(name.startswith(cardcorpus.NAME + " ") for name in self._gave(there)):
+            return True
+        if card not in WRONG_AT_TCGDEX or card.startswith("en/"):
+            return False
+        place = f"/{set_.split('/')[0]}/{series}/{set_.split('/')[1]}/{card[len(set_) + 1:]}"
+        name, wrong = f"tcgdex {place}/high.webp", self.known.get(f"wrong {place}")
+        if not wrong:
+            if look and self.bulk and name not in self.known:
+                self._fetch("tcgdex", place + "/high.webp")
+            wrong = self.known.get(name, "")
+        if look and len(wrong) == 64:
+            # Only its checksum is kept. The picture itself would be used on the day when TCGdex has the right one.
+            self.known[f"wrong {place}"] = wrong
+            for address in (place + "/high.webp", place + "/low.webp"):
+                self.known.pop(f"tcgdex {address}", None)
+                self._path("tcgdex", address).unlink(missing_ok=True)
+        return wrong == there
+
+    def _gave(self, checksum: str) -> list:
+        """The addresses that gave a picture."""
+        if self._by_checksum is None:
+            self._by_checksum = {}
+            for name, value in self.known.items():
+                self._by_checksum.setdefault(value, []).append(name)
+        return self._by_checksum.get(checksum, [])
 
     # What we have --------------------------------------------------------------------------------------------------
 
@@ -230,18 +274,41 @@ def smaller(picture: bytes) -> bytes:
     return jpeg(picture, next(ending for start, ending in KINDS if picture.startswith(start)), SMALL)
 
 
+# For `sips`. By itself it makes what is transparent in an AVIF black, and that is often the corners of a card.
+ON_WHITE = """
+const [picture] = sips.images, { width, height } = picture.size, canvas = new Canvas(width, height);
+canvas.fillStyle = "#ffffff";
+canvas.fillRect(0, 0, width, height);
+canvas.drawImage(picture, 0, 0, width, height);
+new Output(canvas, "white.png", "public.png").addToQueue();
+"""
+# What it draws on has a wider range of colours. Without going back, the colours are pale to any program that doesn't look for that, such as the server.
+ORDINARY_COLOURS = "/System/Library/ColorSync/Profiles/sRGB Profile.icc"
+
+
 def jpeg(picture: bytes, kind: str, width: Optional[int] = None) -> bytes:
-    """With `sips`, which is part of macOS, or with ImageMagick anywhere else."""
+    """With `sips`, which is part of macOS, or with ImageMagick anywhere else. What is transparent becomes white."""
     with tempfile.TemporaryDirectory() as folder:
         before, after = Path(folder) / ("in" + kind), Path(folder) / "out.jpg"
         before.write_bytes(picture)
         if shutil.which("sips"):
-            command = ["sips", "-s", "format", "jpeg", "-s", "formatOptions", "80", *(["--resampleWidth", str(width)] if width else []), str(before), "--out", str(after)]
+            colours = []
+            if kind == ".avif" and "hasAlpha: yes" in _run(folder, "sips", "-g", "hasAlpha", before):
+                (Path(folder) / "white.js").write_text(ON_WHITE)
+                _run(folder, "sips", "-j", "white.js", before)
+                before, colours = Path(folder) / "white.png", ["--matchTo", ORDINARY_COLOURS]
+            _run(folder, "sips", "-s", "format", "jpeg", "-s", "formatOptions", "80", *colours, *(["--resampleWidth", width] if width else []), before, "--out", after)
         elif shutil.which("magick"):
-            command = ["magick", str(before), "-background", "white", "-flatten", *(["-resize", str(width)] if width else []), "-quality", "80", str(after)]
+            _run(folder, "magick", before, "-background", "white", "-flatten", *(["-resize", width] if width else []), "-quality", "80", after)
         else:
             raise Problem("Some pictures have to be converted. That needs macOS, or ImageMagick (magick)")
-        done = subprocess.run(command, capture_output=True, text=True)
-        if done.returncode or not after.exists():
-            raise Problem(f"A picture couldn't be converted: {(done.stderr or done.stdout).strip()[:200]}")
+        if not after.exists():
+            raise Problem("A picture couldn't be converted")
         return after.read_bytes()
+
+
+def _run(folder: str, *command) -> str:
+    done = subprocess.run([str(c) for c in command], cwd=folder, capture_output=True, text=True)
+    if done.returncode:
+        raise Problem(f"A picture couldn't be converted: {(done.stderr or done.stdout).strip()[:200]}")
+    return done.stdout

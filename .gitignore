@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .DS_Store
 .idea/
+.venv/
 *.iml
 .env
 /data/

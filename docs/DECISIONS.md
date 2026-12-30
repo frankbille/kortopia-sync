@@ -62,11 +62,11 @@ The app's three sources have pictures for nearly all English cards, but not for 
 | Traditional Chinese | 7,436 | 2,146 | 5,290 |
 | Simplified Chinese | 48 | 0 | 48 |
 
-**No new source is used. The owner chooses.** What was found:
+**The owner chose CardCorpus' bulk download** on 28 December 2026, also its small Chinese pictures, until there is something better. What was found:
 
 | Source | Would give | Terms | Remark |
 |---|---|---|---|
-| [CardCorpus in bulk](https://huggingface.co/datasets/cardcorpus/pokemon-card-pictures) ([guide](https://pokemon.cardcorpus.com/v1/docs/guide.md)) | Nearly all that is missing in Japanese and Chinese, by its own list | "Shared for research and for identifying cards. No licence to them is granted here." Free, no key. Asks for the bulk download and not to be crawled | **Suggested.** About 4.6 GB for Japanese and Chinese. Many Chinese pictures are small, under 400 pixels wide. New and anonymous. Nobody has checked if its pictures belong to the right cards |
+| [CardCorpus in bulk](https://huggingface.co/datasets/cardcorpus/pokemon-card-pictures) ([guide](https://pokemon.cardcorpus.com/v1/docs/guide.md)) | Nearly all that is missing in Japanese and Chinese, by its own list | "Shared for research and for identifying cards. No licence to them is granted here." Free, no key. Asks for the bulk download and not to be crawled | **Used**, see below. Many Chinese pictures are small, under 400 pixels wide. New and anonymous |
 | [TCGdex](https://tcgdex.dev/faq) | What people add over time | As today | Comes by itself with the next import |
 | [PTCG-CHS-Datasets](https://github.com/duanxr/PTCG-CHS-Datasets) | Simplified Chinese | "Non-commercial, academic, or research purposes" | Has other sets than TCGdex, so the ids would need work |
 | [Limitless](https://limitlesstcg.com/legal) | Japanese | Says nothing about programs | Ask first |
@@ -76,6 +76,26 @@ The app's three sources have pictures for nearly all English cards, but not for 
 | [PokéWallet](https://www.pokewallet.io/terms-conditions) | | Forbidden without permission | Not possible |
 
 Not looked into, as they turned programs away: asia.pokemon-card.com, Bulbagarden, TCG Collector and tcg.mik.moe.
+
+### CardCorpus
+
+**What was checked.** On 28 December a program compared 3,079 of its pictures with TCGdex's, and 829 for cards without a picture were looked at by eye. None was of a wrong card.
+Instead, TCGdex turned out to have the pictures of other cards for `ja/M1S-057` to `ja/M1S-092`. All 36 were looked at again on 30 December: TCGdex's were still wrong, and CardCorpus' right.
+
+**What it gives** (the download of 30 December): 11,264 cards, of which 36 had a wrong picture.
+
+| | Cards that get one | Less than 400 pixels wide |
+|---|---|---|
+| Japanese | 5,931 | 96 |
+| Traditional Chinese | 5,285 | 3,373 |
+| Simplified Chinese | 48 | 44 |
+
+- **Left out**: two with a watermark, one that is too dark, and one that is narrower than 250 pixels.
+- **27 Taiwanese basic energies share 13 pictures.** They were looked at: the cards have no mark of their set, so the pictures are right. Any other cards with the same picture stop the making of the list.
+- **Only pieces of the files are fetched**, 0.7 GB. The files with those cards are several GB. Asking its image server for each picture is what CardCorpus asks us not to do.
+- **`pyarrow` in a `.venv`** reads the parquet files, once. Its version is fixed in `scripts/cardcorpus.txt`. Turned down: a reader of our own, which is a lot of code for something used so seldom, and needing it for each import.
+- **A picture from CardCorpus only replaces what is known to be from CardCorpus, or known to be wrong.** So nothing that TCGdex answers, or doesn't, can make it take the place of a better one.
+- **CardCorpus gives no licence** to the pictures: they are shared "for research and for identifying cards". Its lists are CC BY 4.0, and the README credits it with a link.
 
 ## GitHub
 

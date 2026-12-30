@@ -6,8 +6,11 @@ import json
 import shutil
 import socket
 import struct
+import subprocess
+import tempfile
 import unittest
 import zlib
+from pathlib import Path
 from unittest import mock
 
 from kortopia_sync import importer, pictures, web
@@ -363,6 +366,47 @@ class Converting(unittest.TestCase):
         large = pictures.usable(png("a drawing"))
         self.assertEqual(large[:3], b"\xff\xd8\xff")
         self.assertEqual(width(pictures.smaller(large)), pictures.SMALL)
+
+    def test_what_is_transparent_becomes_white(self):
+        self.assert_corner_is_white(pictures.jpeg(corner_cut(), ".png"))
+
+    @unittest.skipUnless(shutil.which("sips"), "needs sips, which makes what is transparent in an AVIF black")
+    def test_also_in_an_avif(self):
+        with tempfile.TemporaryDirectory() as folder:
+            before, after = Path(folder) / "in.png", Path(folder) / "out.avif"
+            before.write_bytes(corner_cut())
+            done = subprocess.run(["sips", "-s", "format", "avif", str(before), "--out", str(after)], capture_output=True)
+            if done.returncode or not after.exists():
+                self.skipTest("this sips can't draw an AVIF")
+            self.assert_corner_is_white(pictures.jpeg(after.read_bytes(), ".avif"))
+
+    def assert_corner_is_white(self, result: bytes):
+        self.assertGreater(min(pixel(result, 3, 3)), 240)  # blue, green, red
+        blue, green, red = pixel(result, 40, 40)
+        self.assertTrue(red > 200 and blue < 60 and green < 60, (red, green, blue))
+
+
+def corner_cut() -> bytes:
+    """A red PNG of 64 by 64 whose top left quarter is transparent, and black underneath."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    rows = b"".join(b"\0" + b"".join(b"\0\0\0\0" if x < 16 and y < 16 else b"\xff\0\0\xff" for x in range(64)) for y in range(64))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def pixel(jpeg: bytes, x: int, y: int) -> tuple:
+    """(blue, green, red), read from the picture as a BMP."""
+    with tempfile.TemporaryDirectory() as folder:
+        before, after = Path(folder) / "in.jpg", Path(folder) / "out.bmp"
+        before.write_bytes(jpeg)
+        command = ["sips", "-s", "format", "bmp", str(before), "--out", str(after)] if shutil.which("sips") else ["magick", str(before), f"BMP3:{after}"]
+        subprocess.run(command, check=True, capture_output=True)
+        data = after.read_bytes()
+    start, (wide, high), bits = struct.unpack_from("<I", data, 10)[0], struct.unpack_from("<ii", data, 18), struct.unpack_from("<H", data, 28)[0]
+    row = (wide * bits // 8 + 3) // 4 * 4
+    at = start + (high - 1 - y if high > 0 else y) * row + x * bits // 8
+    return tuple(data[at:at + 3])
 
 
 def width(jpeg: bytes) -> int:
