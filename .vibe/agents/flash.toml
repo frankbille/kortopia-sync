@@ -1,0 +1,4 @@
+agent_type = "subagent"
+description = "Ordinary coding, testing and broad searching. Use for well-defined implementation tasks that need some judgement."
+active_model = "mistral-5-0-flash"
+thinking = "high"

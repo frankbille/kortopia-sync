@@ -1,0 +1,4 @@
+agent_type = "subagent"
+description = "Mechanical work with an exact description, like renaming across files or reformatting. Give it very precise instructions."
+active_model = "mistral-5-0-nano"
+thinking = "low"
