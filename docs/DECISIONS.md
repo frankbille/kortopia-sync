@@ -101,12 +101,23 @@ Instead, TCGdex turned out to have the pictures of other cards for `ja/M1S-057` 
 ### Scrydex
 
 **The owner chose it on 30 December 2026, for the 30 pictures of the 30th Classic Collection (`en/30th-c`) and nothing else.** No other source has them. The originals' pictures can't stand in for them:
-the reprints have a large logo with "30" and a gold border, and Charizard has another background.
+the reprints have a gold border and a large logo with "30", and Charizard has another background. (The two halves of the LEGEND share one logo, on `en/30th-c-019`.)
 
-- **Its permission to show and store pictures is written for users of its paid API**, and we aren't one. The pictures themselves are open, without an account or a key. The owner knows this.
+- **Its permission to show and store pictures is written for users of its paid API**, and we aren't one. The pictures themselves are open, without an account or a key.
 - **The addresses** are those in the Pokémon TCG API's [public list](https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/me55c.json). They follow the number printed on the card, with a letter where several cards
   print the same. So `SCRYDEX` is a fixed list, and all 30 were checked by name. The pictures were then looked at, one by one.
 - **Any other card is a new choice for the owner**, also when Scrydex has it.
+- **The scanner with their own fingerprints** instead of the originals', with the app's `cardtool`. The same simulated scans were done both times, with the new pictures in front of the camera for the reprints. No answer was wrong before or after:
+
+| | Scans | Right, before and after | Asked | Undecided |
+|---|---|---|---|---|
+| The 30 reprints, 8 times each | 240 | 52, 55 | 184, 182 | 4, 3 |
+| Their 32 originals, 8 times each | 256 | 13, 20 | 241, 234 | 2, 2 |
+| 349 cards that look like one of those | 349 | 316, 315 | 28, 29 | 5, 5 |
+| `scan 45 --each` | 856 | 769, 769 | 82, 82 (2 without the right card) | 5, 5 |
+| The app's 48 saved photos | 48 | 36, 36, each with the same answer | 8, 8 | 4, 4 |
+
+  In the photos, the right card is now the best match by its artwork in 47 of 48, and was in 25. It still asks as often, because a reprint has its original's name and number, and only the logo tells them apart.
 
 ## Fingerprints for the scanner
 
@@ -161,7 +172,9 @@ same sizes, and the app's `cardtool scan` tried 450 of them. The scanner wants 0
 | The same with a card in another language | 5,250 | 6,961 | 3,343 | 5 |
 | Artwork and whole card at least 0.95 alike with a card in another language, so within the scanner's 0.05 | 18 | 2,165 | 2,052 | 0 |
 
-The 27 are the Taiwanese energies that share pictures. The 74 are mostly the English cards that borrow a picture, with those they borrow from.
+The 27 are the Taiwanese energies that share pictures. The 74 were mostly the English cards that borrowed a picture, with those they borrowed from.
+With the pictures from [Scrydex](#scrydex) there are 21,439 English fingerprints, one for each card, and 10 of them are exactly the same as another.
+
 ## GitHub
 
 - **The code and the image are public, the content isn't.** The image holds only the price job. Coolify then needs no login to fetch it, and GitHub's machines are free.
