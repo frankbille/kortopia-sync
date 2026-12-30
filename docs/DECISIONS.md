@@ -54,7 +54,7 @@ All the difficult rules are then in the import, in one file, and the price job o
 
 ## Pictures: which other sources there are
 
-The app's three sources have pictures for nearly all English cards, but not for the others (December 2026):
+The app's three sources have pictures for nearly all English cards, but not for the others (December 2026, before CardCorpus' bulk download and Scrydex):
 
 | | Cards | With a picture | Without |
 |---|---|---|---|
@@ -72,7 +72,7 @@ The app's three sources have pictures for nearly all English cards, but not for 
 | [PTCG-CHS-Datasets](https://github.com/duanxr/PTCG-CHS-Datasets) | Simplified Chinese | "Non-commercial, academic, or research purposes" | Has other sets than TCGdex, so the ids would need work |
 | [Limitless](https://limitlesstcg.com/legal) | Japanese | Says nothing about programs | Ask first |
 | [Serebii](https://www.serebii.net) | Japanese | "All Content is © Copyright of Serebii.net" | Ask first |
-| [Scrydex](https://scrydex.com/terms) | Japanese | Unclear, and needs an account | |
+| [Scrydex](https://scrydex.com/terms) | Japanese, and the 30th Classic Collection in English | Its permission to show and store pictures is written for users of its paid API | **Used for 30 cards**, see [below](#scrydex). Not for Japanese |
 | [pokemon-card.com](https://www.pokemon-card.com/policy.html) | Japanese | Forbidden | Not possible |
 | [PokéWallet](https://www.pokewallet.io/terms-conditions) | | Forbidden without permission | Not possible |
 
@@ -97,6 +97,16 @@ Instead, TCGdex turned out to have the pictures of other cards for `ja/M1S-057` 
 - **`pyarrow` in a `.venv`** reads the parquet files, once. Its version is fixed in `scripts/cardcorpus.txt`. Turned down: a reader of our own, which is a lot of code for something used so seldom, and needing it for each import.
 - **A picture from CardCorpus only replaces what is known to be from CardCorpus, or known to be wrong.** So nothing that TCGdex answers, or doesn't, can make it take the place of a better one.
 - **CardCorpus gives no licence** to the pictures: they are shared "for research and for identifying cards". Its lists are CC BY 4.0, and the README credits it with a link.
+
+### Scrydex
+
+**The owner chose it on 30 December 2026, for the 30 pictures of the 30th Classic Collection (`en/30th-c`) and nothing else.** No other source has them. The originals' pictures can't stand in for them:
+the reprints have a large logo with "30" and a gold border, and Charizard has another background.
+
+- **Its permission to show and store pictures is written for users of its paid API**, and we aren't one. The pictures themselves are open, without an account or a key. The owner knows this.
+- **The addresses** are those in the Pokémon TCG API's [public list](https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/me55c.json). They follow the number printed on the card, with a letter where several cards
+  print the same. So `SCRYDEX` is a fixed list, and all 30 were checked by name. The pictures were then looked at, one by one.
+- **Any other card is a new choice for the owner**, also when Scrydex has it.
 
 ## Fingerprints for the scanner
 

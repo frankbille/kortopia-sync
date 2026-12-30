@@ -5,7 +5,7 @@ One program in Python with two jobs. It only uses what comes with Python, apart 
 
 ```
 TCGdex's repository  ──> import (Mac) ──> sets, cards with references ──┐
-4 picture sources    ──> import (Mac) ──> pictures ─────────────────────┼──> Kortopia server
+5 picture sources    ──> import (Mac) ──> pictures ─────────────────────┼──> Kortopia server
 the app's cardtool   ──> import (Mac) ──> fingerprints of the pictures ─┤
 Cardmarket's file    ──> prices (Coolify) ──> prices ───────────────────┘
                               ^── cards and references, from the server
@@ -107,7 +107,7 @@ A server without cards is a failure because it is one: somebody has to run the i
 3. **Pictures.** The newest sets first, in groups of 90 cards: fetch, keep, deliver. Then the next. A group that is delivered is done, so stopping costs little.
 4. **Fingerprints** for the scanner, in groups of 2,000 cards: make, deliver. See [below](#fingerprints).
 
-Pictures come from the same three places as in the app, and from a fourth for Japanese and Chinese. The most trusted first:
+Pictures come from the same three places as in the app, from a fourth for Japanese and Chinese, and from a fifth for 30 single cards. The most trusted first:
 
 | Source | What | Pace |
 |---|---|---|
@@ -115,6 +115,7 @@ Pictures come from the same three places as in the app, and from a fourth for Ja
 | images.pokemontcg.io | Some English sets that TCGdex lacks | 2 at a time, 2 a second |
 | CardCorpus | **Only the pictures listed in `cardcorpus.json`**, which are chosen by hand in the app | 1 a second |
 | CardCorpus' bulk download, on Hugging Face | Japanese and Chinese cards that TCGdex has no picture for, see [below](#cardcorpus) | 4 at a time, 10 a second |
+| Scrydex | **Only the 30 cards of `en/30th-c`**, the 30th Classic Collection, by the list `SCRYDEX` in `pictures.py` | 1 every 2 seconds |
 
 - All but TCGdex's are PNG and AVIF, and are made into JPEG: PNG is five times as big as needed, and the server can't read AVIF. The server makes their small size.
 - What is transparent becomes white. `sips` makes it black in an AVIF, so it is first drawn on white. That gives a picture with a wider range of colours, which has to be made ordinary again: the server doesn't look for that, and its small pictures would be pale.
@@ -179,7 +180,8 @@ the program in `cardtool/<commit>` in the folder. Git checks that it got exactly
 **Which cards.** All that the server has, in the languages of the run.
 
 - What the server's list has is compared with the large picture that the server has *now*. Only cards that lack a fingerprint, or have one of another picture, are made. So nothing is remembered between runs, and a stopped run goes on by itself.
-- **31 English cards have no picture anywhere**, and are printed with the artwork of others: the 30th Classic Collection and MEP 120. As in the app, they get the fingerprints of those cards' pictures, two of them for two cards (`BORROWED`). Their own picture wins on the day there is one.
+- **MEP 120 has no picture anywhere**, and is printed with the artwork of MEP 028. As in the app, it gets the fingerprint of that card's picture (`BORROWED`). Its own picture wins on the day there is one.
+  The 30th Classic Collection is in that list too, for as long as a card's picture from Scrydex isn't on the server. The app itself still compares those with the originals' pictures.
 - **A fingerprint is never removed**, only replaced.
 - A picture that the server has and this Mac doesn't can't be used, as a sync key can't fetch pictures. The run then fails and names some. `import --again` fetches what TCGdex and the English sources have. It doesn't fetch those from CardCorpus' bulk download,
   as nobody can know any more that they came from there. So keep `pictures` and `pictures.json` together.

@@ -1,4 +1,4 @@
-"""Pictures, from three pretend sources on one pretend web. The pictures are noise made here."""
+"""Pictures, from four pretend sources on one pretend web. The pictures are noise made here."""
 import datetime
 import functools
 import hashlib
@@ -53,7 +53,7 @@ class PictureCase(base.ImportCase):
     def setUp(self):
         super().setUp()
         sources = {name: pictures.Source(name, f"{self.web.url}/{prefix}", workers, 0)
-                   for name, prefix, workers in (("tcgdex", "tcgdex", 4), ("pokemontcg", "ptcg", 2), ("cardcorpus", "corpus", 1))}
+                   for name, prefix, workers in (("tcgdex", "tcgdex", 4), ("pokemontcg", "ptcg", 2), ("cardcorpus", "corpus", 1), ("scrydex", "scrydex", 1))}
         self.corpus = {}
         start = pictures.Pictures.__init__
         case = self
@@ -89,7 +89,7 @@ class PictureCase(base.ImportCase):
 
     def fetched(self):
         """The pictures that were asked for."""
-        return [r[1] for r in self.web.requests if r[1].startswith(("/tcgdex/en", "/ptcg", "/corpus"))]
+        return [r[1] for r in self.web.requests if r[1].startswith(("/tcgdex/en", "/ptcg", "/corpus", "/scrydex"))]
 
     def image_posts(self):
         return [lines for kind, _, lines in self.server.deliveries if kind == "images"]
@@ -226,6 +226,49 @@ class Sources(PictureCase):
             problems = self.go()
         self.assertTrue(problems)
         self.assertEqual((self.large("001"), self.large("003")), (webp("high 001"), webp("high 003")))
+
+
+class Scrydex(PictureCase):
+    """The numbers are real, as the rule is about just these cards. The names and pictures are invented."""
+
+    def setUp(self):
+        super().setUp()
+        self.cards_are("003", "004", "031", set_="30th-c")
+        self.index("900")
+        for number in ("11", "11g"):
+            self.web.paths[f"/scrydex/pokemon/me55c-{number}/large"] = png("scrydex " + number)
+        self.theirs = {"003": converted(png("scrydex 11"), ".png"), "004": converted(png("scrydex 11g"), ".png")}
+
+    def test_two_cards_that_print_the_same_number(self):
+        self.assertEqual(self.go(), [])
+        self.assertEqual({n: self.large(n, "30th-c") for n in self.numbers}, {**self.theirs, "031": None})
+        self.assertEqual(sorted(self.fetched()), ["/scrydex/pokemon/me55c-11/large", "/scrydex/pokemon/me55c-11g/large"])
+        self.again()
+        self.assertEqual(self.go("--again"), [])
+        self.assertEqual((self.fetched(), self.posts()), ([], []))
+
+    def test_no_other_card_is_asked_for(self):
+        for set_ in ("30th", "cel25cc", "svp"):
+            self.cards_are("003", set_=set_)
+            self.index("900")
+            self.go()
+        self.assertEqual([path for path in self.fetched() if path.startswith("/scrydex")], [])
+        self.assertEqual(len(set(pictures.SCRYDEX.values())), 30)
+
+    def test_tcgdex_takes_over(self):
+        self.assertEqual(self.go(), [])
+        self.index("003")
+        self.tcgdex_has("003")
+        self.again()
+        self.assertEqual(self.go(), [])
+        self.assertEqual((self.large("003", "30th-c"), self.large("004", "30th-c")), (webp("high 003"), self.theirs["004"]))
+        self.assertNotIn("/scrydex/pokemon/me55c-11/large", self.fetched())
+
+    def test_turned_away(self):
+        path = "/scrydex/pokemon/me55c-{}/large"
+        self.web.paths[path.format("11")] = self.web.paths[path.format("11g")] = (403, {}, b"")
+        self.assertIn("left alone", " ".join(self.go()))
+        self.assertEqual((len(self.fetched()), self.server.images), (1, {}))
 
 
 class Lists(PictureCase):
