@@ -2,7 +2,7 @@
 
   prices    The daily job. Fetches Cardmarket's price file, keeps it, and delivers what the cards cost
   health    Fails when no new prices have been delivered for some days
-  import    Sets, cards and pictures. Run it on a Mac, when a new set is out
+  import    Sets, cards, pictures and the scanner's fingerprints. Run it on a Mac, when a new set is out
   cardcorpus  Which cards have a picture from CardCorpus, and making the list that the import takes them from
 
 `kortopia-sync <one of them> --help` says more. README.md has the settings.
@@ -31,11 +31,11 @@ def arguments(argv: list) -> argparse.Namespace:
                         "files, and send them all")
     prices.add_argument("--trust", action="store_true", help="deliver, although much less is there than last time")
     commands.add_parser("health", help="fails when no new prices have been delivered for some days")
-    imports = commands.add_parser("import", help="sets, cards and pictures")
+    imports = commands.add_parser("import", help="sets, cards, pictures and fingerprints")
     imports.add_argument("--dry-run", action="store_true", help="fetch the list of cards, and say what would be delivered")
     imports.add_argument("--languages", help=f"such as en,ja. Otherwise KORTOPIA_LANGUAGES, or {LANGUAGES}")
     imports.add_argument("--set", metavar="ID", help="only this set, such as en/sv01")
-    imports.add_argument("--only", choices=["cards", "pictures"])
+    imports.add_argument("--only", choices=["cards", "pictures", "fingerprints"])
     imports.add_argument("--allow-removals", type=int, default=None, metavar="N", help="remove up to so many without asking")
     imports.add_argument("--again", action="store_true", help="compare every picture, also those the server has and this Mac doesn't")
     corpus = commands.add_parser("cardcorpus", help="which cards have a picture from CardCorpus")

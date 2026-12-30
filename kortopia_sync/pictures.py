@@ -195,6 +195,15 @@ class Pictures:
             known = self.known[name] = hashlib.sha256(path.read_bytes()).hexdigest()
         return known
 
+    def file_of(self, checksum: str) -> Optional[Path]:
+        """The kept picture with this checksum, if we have it."""
+        for name in self._gave(checksum):
+            if not name.startswith(("wrong ", "looked at ")):  # These only remember a picture.
+                path = self._path(*name.split(" ", 1))
+                if path.exists():
+                    return path
+        return None
+
     def content(self, source: str, address: str) -> bytes:
         return self._path(source, address).read_bytes()
 

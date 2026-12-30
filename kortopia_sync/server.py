@@ -51,6 +51,18 @@ class Server:
     def images(self) -> Iterator[dict]:
         return self._list("/ingest/images")
 
+    def fingerprints(self, method: str) -> Iterator[dict]:
+        """Which pictures each card has fingerprints of, made this way."""
+        return self._list(f"/ingest/fingerprints?{urlencode({'method': method})}", _no_method(method))
+
+    def deliver_fingerprints(self, method: str, lines: Iterable[dict]) -> Delivery:
+        return self._deliver("/ingest/fingerprints", lines, {"method": method}, _no_method(method))
+
+    @property
+    def sent(self) -> int:
+        """Bytes of all that was delivered, as it was on the way."""
+        return self.site.sent
+
     def deliver_sets(self, lines: Iterable[dict], removals: int = 0) -> Delivery:
         return self._deliver("/ingest/sets", lines, {"allowRemovals": removals})
 
@@ -70,8 +82,10 @@ class Server:
         body = b"".join(parts) + f"--{boundary}--\r\n".encode()
         return self._post("/ingest/images", body, {"Content-Type": "multipart/form-data; boundary=" + boundary})
 
-    def _list(self, path: str) -> Iterator[dict]:
+    def _list(self, path: str, not_found: Optional[Problem] = None) -> Iterator[dict]:
         answer = self.site.ask(path, {"Accept-Encoding": "gzip"})
+        if answer.status == 404 and not_found:
+            raise not_found
         if answer.status != 200:
             raise _refusal(answer)
         # Unpacked as it is read: all cards together are 20 MB of text.
@@ -84,15 +98,17 @@ class Server:
         except (EOFError, ValueError, OSError, zlib.error):
             raise Problem("The server's list was cut off or isn't what it should be") from None
 
-    def _deliver(self, path: str, lines: Iterable[dict], query: dict) -> Delivery:
+    def _deliver(self, path: str, lines: Iterable[dict], query: dict, not_found: Optional[Problem] = None) -> Delivery:
         packed = io.BytesIO()
         with gzip.GzipFile(fileobj=packed, mode="wb", compresslevel=6, mtime=0) as out:
             for line in lines:
                 out.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
-        return self._post(f"{path}?{urlencode(query)}", packed.getvalue(), {"Content-Type": "application/x-ndjson", "Content-Encoding": "gzip"})
+        return self._post(f"{path}?{urlencode(query)}", packed.getvalue(), {"Content-Type": "application/x-ndjson", "Content-Encoding": "gzip"}, not_found)
 
-    def _post(self, path: str, body: bytes, headers: dict) -> Delivery:
+    def _post(self, path: str, body: bytes, headers: dict, not_found: Optional[Problem] = None) -> Delivery:
         answer = self.site.ask(path, headers, "POST", body)
+        if answer.status == 404 and not_found:
+            raise not_found
         if answer.status not in (200, 422):
             raise _refusal(answer)
         result = _json(answer.data)
@@ -111,6 +127,10 @@ def _json(data: bytes) -> dict:
     except ValueError:
         value = None
     return value if isinstance(value, dict) else {}
+
+
+def _no_method(method: str) -> Problem:
+    return Problem(f"The server doesn't know fingerprints made the way {method}. Update the server first. No fingerprints were sent")
 
 
 def _refusal(answer) -> Problem:

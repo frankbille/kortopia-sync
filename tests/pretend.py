@@ -1,6 +1,7 @@
 """Pretend price files, a pretend web and a pretend Kortopia server, all in memory. Everything here is invented."""
 from __future__ import annotations
 
+import base64
 import datetime
 import email.parser
 import email.policy
@@ -83,15 +84,17 @@ class PretendServer:
 
     sets, cards: id -> line (a removed one is {"id", "removed": True}). images: (card, size) -> (content, derived).
     prices: (source, currency, day) -> {(card, version): (market, low)}. deliveries: (kind, query, lines) of every POST.
+    fingerprints: (method, card) -> [(picture, data)], for the ways in `methods`.
     """
 
     def __init__(self, web: PretendWeb = None):
         self.web = web or PretendWeb()
         self.url = self.web.url
         self.sets, self.cards, self.images, self.prices, self.deliveries = {}, {}, {}, {}, []
+        self.fingerprints, self.methods = {}, {"vision2-crop1"}
         self.refuse = set()  # (card, version) of price lines that are not taken
         self._lock = threading.Lock()
-        for kind in ("sets", "cards", "images", "prices"):
+        for kind in ("sets", "cards", "images", "prices", "fingerprints"):
             self.web.paths[f"/api/v1/ingest/{kind}"] = self._route(kind)
 
     def close(self) -> None:
@@ -109,8 +112,10 @@ class PretendServer:
                 return _json(401, {"code": "unauthorized"})
             query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(handler.path).query))
             with self._lock:
+                if kind == "fingerprints" and query.get("method") not in self.methods:
+                    return _json(404, {"code": "not_found"})
                 if handler.command == "GET":
-                    return self._list(handler, kind)
+                    return self._list(handler, kind, query)
                 if kind == "images":
                     return self._images(handler)
                 body = handler.body
@@ -121,8 +126,11 @@ class PretendServer:
                 return self._save(kind, query, lines)
         return answer
 
-    def _list(self, handler, kind: str):
-        if kind == "images":
+    def _list(self, handler, kind: str, query: dict):
+        if kind == "fingerprints":
+            lines = [{"card": card, "pictures": [picture for picture, _ in value]}
+                     for (method, card), value in self.fingerprints.items() if method == query["method"]]
+        elif kind == "images":
             lines = [{"card": card, "size": size, "sha256": hashlib.sha256(data).hexdigest(), "derived": derived}
                      for (card, size), (data, derived) in self.images.items()]
         else:
@@ -134,6 +142,8 @@ class PretendServer:
 
     def _save(self, kind: str, query: dict, lines: list):
         refused, changes, removed, counts = [], {}, 0, {"added": 0, "changed": 0, "unchanged": 0}
+        if kind == "fingerprints":
+            return self._fingerprints(query["method"], lines)
         if kind == "prices":
             if query["day"] > (datetime.date.today() + datetime.timedelta(days=1)).isoformat():
                 return _json(400, {"code": "invalid"})
@@ -172,6 +182,23 @@ class PretendServer:
             else:
                 old.update(changes)
         return _delivery(code, counts, removed, refused)
+
+    def _fingerprints(self, method: str, lines: list):
+        refused, changes, counts = [], {}, {"added": 0, "changed": 0, "unchanged": 0}
+        for number, line in enumerate(lines, 1):
+            value = [(f["picture"], base64.b64decode(f["data"])) for f in line["fingerprints"]]
+            code = "unknown_card" if "removed" in self.cards.get(line["card"], {"removed": True}) else None
+            code = code or ("invalid" if any(len(data) != 3072 for _, data in value) else None)
+            if code:
+                refused.append({"line": number, "id": line["card"], "code": code, "detail": "No"})
+                continue
+            old = self.fingerprints.get((method, line["card"]))
+            counts["added" if old is None else "unchanged" if old == value else "changed"] += 1
+            changes[method, line["card"]] = value
+        code = "too_many_refused" if len(refused) > len(lines) * 0.1 else None
+        if not code:
+            self.fingerprints.update(changes)
+        return _delivery(code, counts, 0, refused)
 
     def _images(self, handler):
         head = b"Content-Type: " + handler.headers["Content-Type"].encode() + b"\r\n\r\n"

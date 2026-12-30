@@ -1,13 +1,15 @@
-"""The import, run by hand on a Mac: sets, cards and pictures. In its folder:
+"""The import, run by hand on a Mac: sets, cards, pictures, and the fingerprints that the app's scanner knows the cards by. In its folder:
 
     tcgdex.tar.gz      TCGdex's cards as they were last fetched
     pictures/          Every picture that was fetched
     pictures.json      What each address gave
+    cardtool/          The app's tool that makes the fingerprints, see fingerprints.py
 
-All of it can be fetched again. It is kept so that a run can be stopped, and so that the next one is fast.
+All of it can be fetched or built again. It is kept so that a run can be stopped, and so that the next one is fast.
 """
 from __future__ import annotations
 
+import base64
 import collections
 import os
 import shutil
@@ -17,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from . import cardcorpus, tcgdex
+from . import cardcorpus, fingerprints, tcgdex
 from .pictures import Pictures, smaller
 from .problem import Problem
 from .server import Server, TooManyRefused
@@ -25,6 +27,7 @@ from .server import Server, TooManyRefused
 CARDS_AT_A_TIME = 5000
 PICTURES_AT_A_TIME = 90  # cards. The server takes 200 files and 64 MB
 BYTES_AT_A_TIME = 15_000_000  # Coolify's proxy wants a delivery within 60 seconds. This takes 2 Mbit/s up
+FINGERPRINTS_AT_A_TIME = 2000  # cards. About 6 MB
 MOST_REMOVED = 0.1  # of a language's cards. More than that isn't asked about, but refused
 SPACE_LEFT = 1_000_000_000
 EXAMPLES = 8
@@ -38,6 +41,7 @@ class Import:
         self.languages = [options.set.split("/")[0]] if options.set else languages
         self.problems: list = []
         self.series: dict = {}
+        self.lists: Optional[tuple] = None  # the server's cards and large pictures, while they are known to be as there
         self.moving = _Progress(say)
         unknown = [l for l in self.languages if l not in ("en", "ja", "zh-tw", "zh-cn")]
         if unknown or not self.languages:
@@ -59,7 +63,7 @@ class Import:
             self.say(f"Left out: {n:,} {why}.")
         if self.catalog.broken:
             self.problems.append(f"{len(self.catalog.broken)} cards couldn't be read, and stay as they are on the server: {', '.join(self.catalog.broken[:EXAMPLES])}")
-        for part, work in (("cards", self._cards), ("pictures", self._pictures)):
+        for part, work in (("cards", self._cards), ("pictures", self._pictures), ("fingerprints", self._fingerprints)):
             if self.options.only in (None, part):
                 try:
                     work()
@@ -177,8 +181,10 @@ class Import:
             there[line["card"]][line["size"]] = line["sha256"]
             if line.get("derived"):
                 there[line["card"]]["made there"] = True  # the small one, by the server
-        on_server = {c["id"] for c in self.server.cards() if not c.get("removed")}
-        order = {s["id"]: (self.languages.index(s["id"].split("/")[0]), -n) for n, s in enumerate(self.catalog.sets)}  # the newest sets first
+        server_cards = [c for c in self.server.cards() if not c.get("removed")]
+        on_server = {c["id"] for c in server_cards}
+        lists = server_cards, {card: has["large"] for card, has in there.items() if "large" in has}
+        order = self._order()
 
         jobs, none, done = [], collections.Counter(), collections.Counter()
         for card in sorted(self.catalog.cards, key=lambda c: order[c["set"]]):
@@ -206,6 +212,7 @@ class Import:
         elif pictures.bulk and pictures.bulk.revision != cardcorpus.REVISION:
             self.say("This program knows a newer download from CardCorpus than the one in use. README.md says how to get it.")
         if self.options.dry_run or not jobs:
+            self.lists = lists
             return
 
         sent = collections.Counter()
@@ -222,6 +229,8 @@ class Import:
             sent["looked at"] = start + len(group)
             self.moving.show(f"Pictures: {start + len(group):,} of {len(jobs):,} cards, now {group[-1][0]}", start + len(group), len(jobs), started)
         self.moving.end()
+        if not sent["files"]:
+            self.lists = lists
         self.say(f"Delivered {sent['files']:,} pictures of {sent['cards']:,} cards ({sent['bytes'] / 1e6:,.0f} MB): "
                  + (", ".join(f"{sent[name]:,} from {name}" for name in pictures.sources if sent[name]) or "none") + ".")
         if missing and not pictures.refused:
@@ -230,6 +239,10 @@ class Import:
             self.problems.append(f"Pictures: {len(pictures.strange)} answers weren't pictures, such as {pictures.strange[0]}")
         for why in pictures.refused.values():
             self.problems.append(f"Pictures: {why}, so it was left alone. {len(missing):,} cards still lack a picture. Run again later")
+
+    def _order(self) -> dict:
+        """Where a set comes: by language, the newest first."""
+        return {s["id"]: (self.languages.index(s["id"].split("/")[0]), -n) for n, s in enumerate(self.catalog.sets)}
 
     def _state(self, pictures: Pictures, found: list, there: dict, makeshift: bool) -> str:
         # A source that gives a small picture too didn't give what the server has, if the server had to make the small one, or has none.
@@ -265,6 +278,95 @@ class Import:
         result = self.server.deliver_images(batch)
         if result.refused_count:
             self.problems.append(f"Pictures: the server didn't take {result.refused_count} of them, such as {result.refused[0].get('id')}: {result.refused[0].get('detail')}")
+
+    # Fingerprints ------------------------------------------------------------------------------------------------------
+
+    def _fingerprints(self) -> None:
+        def say(text: str) -> None:
+            self.moving.end()  # not on the line that shows how far we are
+            self.say(text)
+
+        tool = fingerprints.Tool(self.folder, say)
+        if not tool.ready:
+            if self.options.dry_run:
+                self.say("Fingerprints for the scanner: the app's tool isn't built yet, and a dry run doesn't build it.")
+                return
+            why = tool.can_be_made()
+            if why:
+                # Not a fault: all else is as without them.
+                self.say(f"Fingerprints for the scanner were left out: {why}. README.md says what they need.")
+                return
+            tool.make()
+        method = tool.method
+        there = {line["card"]: line["pictures"] for line in self.server.fingerprints(method)}
+        if self.lists:
+            server_cards, large = self.lists
+        else:
+            server_cards = [c for c in self.server.cards() if not c.get("removed")]
+            large = {line["card"]: line["sha256"] for line in self.server.images() if line["size"] == "large"}
+        order, place = self._order(), {c["id"]: n for n, c in enumerate(self.catalog.cards)}
+
+        def where(card: dict) -> tuple:  # as the pictures, and what TCGdex doesn't have at the end
+            set_ = card.get("set") or card["id"].rsplit("-", 1)[0]
+            return order.get(set_, (len(self.languages), 0)), place.get(card["id"], len(place)), card["id"]
+
+        jobs, done, none = _what_to_make(sorted((c for c in server_cards if self._ours(c)), key=where), large, there)
+        count = collections.Counter(i.split("/")[0] for i, _ in jobs)
+        for language in self.languages:
+            self.say(f"Fingerprints, {language}: {done[language]:,} cards have theirs, {count[language]:,} to make, "
+                     f"{none[language]:,} can't be recognised by their picture, as there is none.")
+        if not jobs:
+            return
+        if not there:
+            self.say(f"The server has no fingerprints made this way ({method}), so all are made. That is so the first time, and when "
+                     "the app's scanner has a new way of making them.")
+        kept = Pictures(self.folder)  # only asked which files it has, so nothing is fetched or written
+        paths = {checksum: kept.file_of(checksum) for _, pictures in jobs for checksum in pictures}
+        away = [card for card, pictures in jobs if not all(paths[c] for c in pictures)]
+        if away:
+            self.problems.append(f"Fingerprints: {len(away):,} cards have a picture on the server that isn't on this Mac, such as "
+                                 f"{', '.join(away[:EXAMPLES])}: so none was made of it. `import --again` fetches the pictures again")
+            jobs = [(card, pictures) for card, pictures in jobs if all(paths[c] for c in pictures)]
+        if self.options.dry_run or not jobs:
+            return
+
+        sent, unread, refused = collections.Counter(), [], []
+        before, started = self.server.sent, time.monotonic()
+        for start in range(0, len(jobs), FINGERPRINTS_AT_A_TIME):
+            group = jobs[start:start + FINGERPRINTS_AT_A_TIME]
+            made, bad = tool.fingerprints({c: paths[c] for _, pictures in group for c in pictures})
+            unread += [card for card, pictures in group if set(pictures) & set(bad)]
+            lines = [{"card": card, "fingerprints": [{"picture": c, "data": base64.b64encode(made[c]).decode()} for c in pictures]}
+                     for card, pictures in group if not set(pictures) & set(bad)]
+            if lines:
+                not_taken = _what_it_takes(lambda some: self.server.deliver_fingerprints(method, some), lines)
+                refused += not_taken
+                ids = {r.get("id") for r in not_taken}
+                taken = [line for line in lines if line["card"] not in ids]
+                sent.update({"cards": len(taken), "fingerprints": sum(len(line["fingerprints"]) for line in taken)})
+            self.moving.show(f"Fingerprints: {start + len(group):,} of {len(jobs):,} cards, now {group[-1][0]}", start + len(group), len(jobs), started)
+        self.moving.end()
+        self.say(f"Delivered {sent['fingerprints']:,} fingerprints of {sent['cards']:,} cards ({(self.server.sent - before) / 1e6:,.0f} MB).")
+        if unread:
+            self.problems.append(f"Fingerprints: the app's cardtool couldn't read the picture of {len(unread):,} cards, such as "
+                                 f"{', '.join(unread[:EXAMPLES])}")
+        if refused:
+            self.problems.append(f"Fingerprints: the server didn't take {len(refused):,} cards, such as "
+                                 + "; ".join(f"{r.get('id')}: {r.get('detail')}" for r in refused[:3]))
+
+
+def _what_to_make(cards: list, large: dict, there: dict) -> tuple:
+    """(card id, pictures) for the cards that lack theirs, and by language how many have them, and how many have no picture."""
+    jobs, done, none = [], collections.Counter(), collections.Counter()
+    for card in cards:
+        id_, pictures = card["id"], fingerprints.wanted(card["id"], large)
+        if not pictures:
+            none[id_.split("/")[0]] += 1
+        elif sorted(pictures) == sorted(there.get(id_, [])):
+            done[id_.split("/")[0]] += 1
+        else:
+            jobs.append((id_, pictures))
+    return jobs, done, none
 
 
 class _Progress:
@@ -320,7 +422,7 @@ def _what_it_takes(deliver, lines: list) -> list:
         return deliver(lines).refused
     except TooManyRefused as e:
         ids = {r.get("id") for r in e.refused}
-        rest = [line for line in lines if line["id"] not in ids]
+        rest = [line for line in lines if line.get("card", line.get("id")) not in ids]
         if e.count > len(e.refused) or not rest:
             raise
         return e.refused + deliver(rest).refused
