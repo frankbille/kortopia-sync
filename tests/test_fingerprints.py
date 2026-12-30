@@ -427,6 +427,18 @@ class Borrowing(FingerprintCase):
         self.assertEqual(self.run_import(), [])
         self.assertEqual((self.sent(), self.printed("en/30th-c-001")), (["en/30th-c-001"], [row(base.webp("30th-c 001"))]))
 
+    def test_a_picture_from_scrydex_replaces_what_was_borrowed(self):
+        self.sets()
+        self.assertEqual(self.run_import(), [])
+        originals = {card_: self.printed(card_) for card_ in ("en/base1-4", "en/bw3-92", "en/bw3-101")}
+        self.web.paths["/scrydex/pokemon/me55c-101/large"] = base.png("scrydex")
+        self.a_month_passes()
+        self.forget()
+        with mock.patch.object(fingerprints, "as_the_app_has_them", lambda kept, folder: kept):
+            self.assertEqual(self.run_import(), [])
+        self.assertEqual((self.sent(), self.printed("en/30th-c-021")), (["en/30th-c-021"], [row(base.converted(base.png("scrydex"), ".png"))]))
+        self.assertEqual({card_: self.printed(card_) for card_ in originals}, originals)
+
     def test_the_list(self):
         self.assertEqual(len(fingerprints.BORROWED), 31)
         self.assertEqual(fingerprints.BORROWED["en/30th-c-023"], ["en/xy5-106", "en/xy5-156"])

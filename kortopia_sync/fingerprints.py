@@ -37,8 +37,8 @@ WIDTH, HEIGHT = 600, 825
 SCALED_AT_A_TIME = 50
 HINT = "Apple's command line tools, or Xcode, must be version 26 or newer. System Settings > General > Software Update has them"
 
-# Cards that there is no picture of anywhere. They are printed with the same artwork as other cards, so the scanner compares them with those
-# cards' pictures, as the app does. Without this it takes such a card for the other one, or doesn't know it at all.
+# Cards that had no picture anywhere, and that have none as long as their source doesn't give it. They are printed with the same artwork as other cards,
+# so until then the scanner compares them with those cards' pictures. Without this it takes such a card for the other one, or doesn't know it at all.
 BORROWED = {f"en/30th-c-{number:03}": [f"en/{original}"] for number, original in tcgdex.REPRINT_OF["30th-c"].items()}
 BORROWED.update({
     # There are two originals of these, and the app compares with both.

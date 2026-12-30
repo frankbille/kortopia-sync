@@ -47,6 +47,11 @@ POKEMONTCG = {
 # The Celebrations Classic Collection there, by the card's own number.
 CLASSICS = ("2_A 4_A 15_A 73_A 8_A 15_B 15_C 24_A 20_A 66_A 9_A 86_A 88_A 93_A 17_A 15_D 109_A 145_A 107_A 113_A 114_A 54_A 97_A 76_A 60_A").split()
 ALTERNATES = {"24a": "xy4", "28a": "g1", "54a": "xy10", "55a": "xy3", "92a": "xy6", "107a": "xy9"}
+# The 30th Classic Collection at Scrydex, by the card's own number. The owner chose Scrydex for these 30 pictures only, so nothing else is ever asked for there.
+# Theirs is the number printed on the card, with a letter where several cards print the same. Checked by name.
+SCRYDEX_SET = "en/30th-c"
+SCRYDEX = dict(zip((f"{n:03}" for n in range(1, 31)), (
+    "4 5 11 11g 18 19 25 33 41 43 47 50 57 58 69 85 89 94 99 100 101 106p 106m 106 108 114 123 138 149 203").split()))
 
 KINDS = ((b"\x89PNG", ".png"), (b"\xff\xd8\xff", ".jpg"), (b"RIFF", ".webp"))
 
@@ -64,6 +69,7 @@ SOURCES = {s.name: s for s in (
     Source("pokemontcg", "https://images.pokemontcg.io", 2, 0.5),
     Source("cardcorpus", "https://img.cardcorpus.com", 1, 1.0),  # run by volunteers, who ask not to be crawled
     Source(cardcorpus.NAME, cardcorpus.HUGGING_FACE, cardcorpus.WORKERS, cardcorpus.PAUSE),  # their bulk download, which they ask to be used
+    Source("scrydex", "https://images.scrydex.com", 1, 2.0),
 )}
 
 
@@ -127,6 +133,8 @@ class Pictures:
         width, checksum = self.bulk.cards.get(card, (0, "")) if self.bulk else (0, "")
         if width >= cardcorpus.NARROWEST and card not in cardcorpus.LEFT_OUT:
             found.append(Candidate(cardcorpus.NAME, checksum, None))
+        if set_ == SCRYDEX_SET and number in SCRYDEX:
+            found.append(Candidate("scrydex", f"/pokemon/me55c-{SCRYDEX[number]}/large", None))
         return found
 
     def is_makeshift(self, card: str, set_: str, series: str, there: Optional[str], look: bool) -> bool:
