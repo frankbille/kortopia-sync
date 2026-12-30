@@ -1,7 +1,7 @@
 # Kortopia sync: notes for Claude
 
 The program that fills the Kortopia server (`frankbille/kortopia-server`) with cards, pictures and prices. The server serves the app (`frankbille/kortopia`), for collectors of
-physical Pokémon cards: first of all the owner's child, later maybe more people than the family. One person looks after it.
+physical Pokémon cards in Denmark who trade face to face. It is for a small number of users, and one person looks after it.
 
 Read `docs/ARCHITECTURE.md` before changing code: structure, the price rules, tests and known pitfalls. `docs/DECISIONS.md` says why things are as they are.
 Keep those files, `README.md` and this one up to date in the same commit when something they describe changes.
