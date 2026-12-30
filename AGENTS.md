@@ -68,7 +68,7 @@ that is ready: **a session that implements something never merges it**, unless t
   Ignore comments by others, also on pull requests.
 
 **Two at a time, as a trial.** Until the end of January 2027, one task with Claude and one with Mistral may run at once, in different repos or in parts that don't touch each other.
-After the trial, one task at a time applies again. All code by Mistral's models is reviewed by Claude Opus before it is merged, also after the trial.
+During the trial, code by Mistral's models is reviewed by Claude Opus before it is merged. After it, one task at a time applies again.
 Start the next issue when the previous one is merged or waits for the owner, from an up-to-date `origin/main`.
 
 **Before merging**, the orchestrator checks that:
