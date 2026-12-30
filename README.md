@@ -194,4 +194,4 @@ scripts/tryout.py kortopia-sync:try            # both jobs against the server's 
 scripts/check_no_data.py                       # no data in the repository
 ```
 
-[CLAUDE.md](CLAUDE.md) has the rules for changes.
+[AGENTS.md](AGENTS.md) has the rules for changes.
