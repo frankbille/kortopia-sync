@@ -124,7 +124,7 @@ the reprints have a gold border and a large logo with "30", and `en/30th-c-001` 
 **The owner decided on 31 December 2026**, after the research for #17:
 
 - **PTCG-CHS-Datasets isn't used**, neither its cards nor its pictures.
-- **The old sets are added by hand**: cards with pictures are collected in a folder on the Mac, and the import reads it. That is [#23](https://github.com/frankbille/kortopia-sync/issues/23), and isn't built yet.
+- **The old sets are added by hand**: cards with pictures are collected in a folder on the Mac, and the import reads it. See [below](#cards-that-are-collected-by-hand).
 - **New sets are still expected to come from TCGdex.**
 
 What was found out about the dataset, with all of it in [simplified-chinese.md](simplified-chinese.md):
@@ -136,6 +136,24 @@ What was found out about the dataset, with all of it in [simplified-chinese.md](
 - **The ids hold for a part**, also for cards collected by hand. TCGdex lists 41 of the sets without cards, 6,865 cards in all. In 36 of them, with 6,082 cards, the codes and sizes fit, but how TCGdex will write the numbers isn't settled. For Gem Packs, promos and sets such as CSDC we have to make up ids.
 - **The list would mostly do without pictures.** By a careful guess, 70% of the 6,865 cards share their picture with a Japanese or Taiwanese card, and the scanner could use that one's fingerprint. Without a fingerprint such a card can be searched for, but not scanned.
 - **Turned down as well**: offering the cards to TCGdex with a program. It has closed three such pull requests, as it only takes what people write themselves.
+
+### Cards that are collected by hand
+
+For [#23](https://github.com/frankbille/kortopia-sync/issues/23), 31 December 2026. How it works is in [ARCHITECTURE.md](ARCHITECTURE.md#cards-that-are-collected-by-hand).
+
+| Question | Choice | Why, and what was turned down |
+|---|---|---|
+| Ids of ordinary cards | The code of the set and the number, as printed | TCGdex does it so in the one such set it has cards of (CSMPiC). Ids that look like our own would be safe from surprises, but every card would then be there twice on the day TCGdex gets the set, or have to move |
+| If TCGdex writes them otherwise after all | Our id stays, and TCGdex's is translated | An id is in portfolios. The server can't move a copy from one card to another |
+| Cards without a number | From the picture's checksum | The count in the folder moves when a card is added. The name isn't enough: some promos have the same name several times |
+| Where it is remembered that a card came from the folder | In the card's `extra` on the server | A list on the Mac can be lost or be another one on another Mac, and the server would then be asked to remove cards |
+| `versions` when the folder has none | None | `normal` or `holo` would be a guess. It would be in portfolios, and have to be taken from people when TCGdex says something else. The app shows a copy without one just as well |
+| What is by hand about a set | One JSON file in the folder | It belongs to the cards, and those must not be in this repository |
+| The same card with another name at TCGdex | A person says so, with `same` | In CSMPiC it was 5 of 48 cards, all the same card with other words. But a program can't tell that from a wrong number |
+
+**What the scanner can mix up.** Of 13,678 collected cards with fingerprints of small pictures, 5,390 have another one among them that is at least 0.95 alike in artwork and whole card, in 8,713 pairs. In 6,621 pairs the printed number tells the two apart,
+as it is delivered in `printed`. In the other 2,092 pairs, with 667 cards, it doesn't: 142 promos without a number, which differ only in a stamp, 185 cards of the first three Gem Packs, whose size after the line varies, and cards that are in two sets of the same size
+with the same number, 59 pairs. There the app has to ask.
 
 ## Fingerprints for the scanner
 

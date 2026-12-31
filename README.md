@@ -12,7 +12,7 @@ Fills the [Kortopia server](https://github.com/frankbille/kortopia-server) with 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works, the price rules, and known pitfalls.
 - [docs/DECISIONS.md](docs/DECISIONS.md): what was chosen and why, and other sources of pictures to choose from.
 - [docs/graded-prices.md](docs/graded-prices.md): research for #9, where prices for graded cards can come from. Nothing decided yet.
-- [docs/simplified-chinese.md](docs/simplified-chinese.md): research for #17, why PTCG-CHS-Datasets isn't used, and what to know when cards are added by hand.
+- [docs/simplified-chinese.md](docs/simplified-chinese.md): research for #17, why PTCG-CHS-Datasets isn't used, and what to know about those cards.
 
 Start with the import. The prices need to know the cards.
 
@@ -100,6 +100,57 @@ python3 -m venv .venv
 
 **To stop using them**, delete `cardcorpus.json.gz` in the folder below. No new ones are then fetched. Those on the server stay until there is a better one, as the import never removes a picture.
 
+### Cards that you collect by hand
+
+For sets that TCGdex doesn't have, the import can read a folder on the Mac. It only reads it, and never changes a file there. Tell it where the folder is, for example in `~/.zshrc`:
+
+```sh
+export KORTOPIA_COLLECTED=~/collected-cards
+```
+
+For each card there is a JSON file and a PNG picture beside it. They can be called anything, as long as the first ends in `.json`:
+
+```json
+{"set_id": "MOSS1C", "set_name": "Moss Hollow", "set_card_number_count": 72, "card_number": "007", "card_name": "Pebblit",
+ "card_name_en": "Pebblit", "rarity": "C", "versions": [], "image_name": "MOSS1C-007.png"}
+```
+
+And there is one file for all, `collected-sets.json`, with what the others don't say:
+
+```json
+{
+  "language": "zh-cn",
+  "sets": {
+    "MOSS1C": {"official": 64, "releaseDate": "2030-06-15", "series": "Moss"},
+    "FERN1C": {}
+  }
+}
+```
+
+**To add a set by hand:**
+
+1. Put its cards and pictures in the folder. `card_number` is written as on the card, `007`. A card that prints no number gets `NaN1`, `NaN2` and so on.
+2. Add the set to `collected-sets.json`, with what you know. Leave out the rest: nothing is better than something wrong.
+
+   | Field | What it is |
+   |---|---|
+   | `official` | The number after the line on the card: 64 for `007/064`. The scanner needs it to tell cards with the same artwork apart. Leave it out if the set's cards don't all print the same |
+   | `releaseDate` | Without it, the set comes last in the app's list |
+   | `series` | The heading it comes under |
+   | `name` | If the one in the cards' files isn't the right one |
+   | `language` | If it is another one than the folder's |
+   | `tcgdex` | TCGdex's code for the set, if it has it under another one. The ids stay as they are |
+   | `same` | Numbers of cards that have another name at TCGdex and are the same cards, such as `["007"]` |
+
+   What TCGdex says about a set is used for what you leave out, and else what the server has already. If that is wrong, and you don't know better, write `null`.
+3. Run `./kortopia-sync import --dry-run`. It says for each set how many cards there are, which numbers are missing, and what would be added or changed. Then run the import.
+
+- **When both have a card**, it is there once, with TCGdex's data and what only the folder knows. The larger picture is used. When TCGdex gets a set later, the cards keep their ids.
+- **A broken file, a missing picture or two files for one card** are named at the end, and the run ends as `FAILED`. The other cards are delivered all the same.
+- **Without the folder**, or with fewer cards in it, nothing is removed until you have said yes to a question that is only about those cards.
+- **When a picture is replaced** by a better one, the next import uses it. For cards without a printed number it asks first if they are still the same cards.
+- `versions` can stay empty. A copy in the app then has no version, as we don't know which there are.
+
 ### What is kept
 
 Everything is kept in `~/Library/Application Support/kortopia-sync`. It can be deleted, and most of it is then fetched again when it is needed.
@@ -148,6 +199,7 @@ An update stops a price run that is going on. That does no harm: the next one de
 | `KORTOPIA_SERVER` | both | none | The server's address. It must be https, except for a server on the same machine |
 | `KORTOPIA_SYNC_KEY` | both | the keychain on a Mac | A sync key of the server. Never give it as an argument, or write it in a file here |
 | `KORTOPIA_LANGUAGES` | import | `en,ja,zh-tw,zh-cn` | Which languages to import |
+| `KORTOPIA_COLLECTED` | import | none | The folder with [cards that you collect by hand](#cards-that-you-collect-by-hand) |
 | `KORTOPIA_FOLDER` | both | `/data` in the image, `~/Library/Application Support/kortopia-sync` on a Mac | What is kept |
 | `KORTOPIA_SYNC_VERSION` | the compose file | `latest` | Which image to use |
 

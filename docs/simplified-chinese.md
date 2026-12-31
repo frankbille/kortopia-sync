@@ -7,7 +7,7 @@ Research for #17, done on 31 December 2026, and what was decided from it. Nothin
 The owner decided on 31 December 2026:
 
 - **PTCG-CHS-Datasets isn't used.** Neither its cards nor its pictures.
-- **The old sets are added by hand.** Cards with pictures are collected in a folder on the Mac, and the import reads that folder. That is [#23](https://github.com/frankbille/kortopia-sync/issues/23), and isn't built yet.
+- **The old sets are added by hand.** Cards with pictures are collected in a folder on the Mac, and the import reads that folder. That was [#23](https://github.com/frankbille/kortopia-sync/issues/23), and [ARCHITECTURE.md](ARCHITECTURE.md#cards-that-are-collected-by-hand) says how it works.
 - **New sets are still expected to come from TCGdex**, as for the other languages.
 
 **Why the dataset isn't used.** The data is good, and it has all four sets that the issue asks about. But nobody who could give permission has given it, and its own terms forbid passing it on:
@@ -158,7 +158,7 @@ For [#23](https://github.com/frankbille/kortopia-sync/issues/23):
 - **Sets that TCGdex lists twice**: use `CSM1aC` and not `csm1a`, and so on for all 8. Gem Pack 1 has the id `CSV1C` there, which is another set.
 - **Sets that TCGdex doesn't have**, such as CSDC, need an id of our own, which can turn out to be another one later.
 - **Patterns**: most cards in an ordinary set are also printed with one or two patterns, under the same number. They are versions of one card, not cards of their own.
-- **Gem Packs**, such as CBB5C, can be added and shown, but the scanner can't tell their cards apart before the app can read numbers in two parts.
+- **Gem Packs**, such as CBB5C, can be added and shown, but the scanner can't tell all their cards apart before the app can read numbers of four digits. In the first three the size after the line isn't the same on all cards.
 
 ## How it was looked at
 

@@ -19,8 +19,8 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from . import cardcorpus, fingerprints, tcgdex
-from .pictures import Pictures, smaller
+from . import cardcorpus, collected, fingerprints, joining, tcgdex
+from .pictures import FOLDER, Pictures, smaller
 from .problem import Problem
 from .server import Server, TooManyRefused
 
@@ -31,6 +31,7 @@ FINGERPRINTS_AT_A_TIME = 2000  # cards. About 6 MB
 MOST_REMOVED = 0.1  # of a language's cards. More than that isn't asked about, but refused
 SPACE_LEFT = 1_000_000_000
 EXAMPLES = 8
+MOST_NAMED = 50  # files with a fault. Somebody has to look at each of them
 
 
 class Import:
@@ -43,7 +44,9 @@ class Import:
         self.series: dict = {}
         self.lists: Optional[tuple] = None  # the server's cards and large pictures, while they are known to be as there
         self.moving = _Progress(say)
-        unknown = [l for l in self.languages if l not in ("en", "ja", "zh-tw", "zh-cn")]
+        self.by_hand: Optional[collected.Folder] = None
+        self.allowed = options.allow_removals
+        unknown = [l for l in self.languages if l not in collected.LANGUAGES]
         if unknown or not self.languages:
             raise Problem(f"Not a language we have cards for: {', '.join(unknown) or 'none'}. There are en, ja, zh-tw and zh-cn")
 
@@ -54,13 +57,20 @@ class Import:
             subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         address = os.environ.get("KORTOPIA_CARDS_FILE") or tcgdex.REPOSITORY  # the setting is for trying the program out
         self.catalog = tcgdex.read(tcgdex.fetch(self.folder, self.options.dry_run, address, self.say), self.languages)
-        if self.only_set:
-            self._keep_only(self.only_set)
-        count = collections.Counter(c["id"].split("/")[0] for c in self.catalog.cards)
-        self.say(f"TCGdex ({self.catalog.version or 'unknown version'}) has {len(self.catalog.sets):,} sets and {len(self.catalog.cards):,} cards: "
-                 + ", ".join(f"{n:,} {l}" for l, n in count.items()) + ".")
-        for why, n in self.catalog.left_out.items():
+        about = self._only_ours(self.catalog)
+        count = collections.Counter(c["id"].split("/")[0] for c in about.cards)
+        if about.sets:
+            self.say(f"TCGdex ({about.version or 'unknown version'}) has {len(about.sets):,} sets and {len(about.cards):,} cards: "
+                     + ", ".join(f"{n:,} {l}" for l, n in count.items()) + ".")
+        for why, n in about.left_out.items():
             self.say(f"Left out: {n:,} {why}.")
+        try:
+            self._join_collected()
+        except Problem as e:  # Without the server's cards there is nothing to compare with.
+            return [f"Cards: {e}"]
+        self.catalog = self._only_ours(self.catalog)
+        if not self.catalog.sets:
+            raise Problem(f"There is no set {self.only_set}. An id is written as en/sv01, and capitals count")
         if self.catalog.broken:
             self.problems.append(f"{len(self.catalog.broken)} cards couldn't be read, and stay as they are on the server: {', '.join(self.catalog.broken[:EXAMPLES])}")
         for part, work in (("cards", self._cards), ("pictures", self._pictures), ("fingerprints", self._fingerprints)):
@@ -71,12 +81,60 @@ class Import:
                     self.problems.append(f"{part.capitalize()}: {e}")
         return self.problems
 
-    def _keep_only(self, set_: str) -> None:
-        c = self.catalog
-        self.catalog = c._replace(sets=[s for s in c.sets if s["id"] == set_], cards=[x for x in c.cards if x["set"] == set_], left_out={},
-                                  broken=[b for b in c.broken if b.startswith(set_ + "-")])
-        if not self.catalog.sets:
-            raise Problem(f"TCGdex has no set {set_}. An id is written as en/sv01, and capitals count")
+    def _only_ours(self, c: tcgdex.Catalog) -> tcgdex.Catalog:
+        """What this run is about."""
+        if not self.only_set:
+            return c
+        return c._replace(sets=[s for s in c.sets if self._ours(s)], cards=[x for x in c.cards if self._ours(x)], left_out={},
+                          broken=[b for b in c.broken if b.startswith(self.only_set + "-")])
+
+    # Cards that were collected by hand ----------------------------------------------------------------------------------
+
+    def _join_collected(self) -> None:
+        """Brings TCGdex's cards together with those in the folder, or with what the server has of them."""
+        language = lambda line: line["id"].split("/")[0] in self.languages
+        self.there_sets = {s["id"]: s for s in self.server.sets() if language(s)}
+        self.there = {c["id"]: c for c in self.server.cards() if language(c)}
+        place = os.environ.get("KORTOPIA_COLLECTED", "").strip()
+        if place:
+            try:
+                self.by_hand = collected.read(Path(place).expanduser(), self.languages)
+            except Problem as e:
+                self.problems.append(f"Collected cards: {e}")
+        now = lambda lines: {id_: comparable(line) for id_, line in lines.items() if not line.get("removed")}
+        self.joined = joined = joining.merge(self.catalog, self.by_hand, now(self.there), now(self.there_sets), self._agree,
+                                             frozenset(id_ for id_, line in self.there.items() if line.get("removed")))
+        self.catalog = joined.catalog
+        before = [id_ for id_, line in self.there.items() if joining.is_collected(line)]
+        if self.by_hand:
+            sets = self._sets_by_hand()
+            self.say(f"The folder has {len(self.by_hand.cards):,} collected cards in {len(sets):,} sets.")
+            if (lacking := {s: text for s, (_, text) in sets.items() if text}) and not self.options.dry_run:
+                self.say(f"  {len(lacking):,} of the sets aren't complete. --dry-run says what they lack.")
+            for note in self.by_hand.notes:
+                self.say(f"  {note}.")
+            if self.by_hand.problems:
+                self.problems.append(f"Collected cards: {len(self.by_hand.problems):,} files or pictures weren't used: "
+                                     + "; ".join(self.by_hand.problems[:MOST_NAMED]) + ("; and more" if len(self.by_hand.problems) > MOST_NAMED else ""))
+        elif before:
+            why = "that folder can't be used now" if place else "KORTOPIA_COLLECTED doesn't say where that is"
+            self.say(f"{len(before):,} cards on the server came from a folder of collected cards. As {why}, they stay.")
+        for note in joined.notes:
+            self.say(f"  {note}.")
+        self.problems += [f"Collected cards: {problem}" for problem in joined.problems]
+
+    def _sets_by_hand(self) -> dict:
+        """Set -> (how many cards the folder has of it, which ones are missing)."""
+        cards = collections.defaultdict(list)
+        for card in self.by_hand.cards:
+            cards[card.set].append(card)
+        return {s: (len(some), collected.missing(some, self.by_hand.sets[s]["count"])) for s, some in sorted(cards.items())}
+
+    def _agree(self, question: str) -> bool:
+        if self.options.dry_run:
+            self.say(f"This would be asked: {question}")
+            return True
+        return bool(self.ask and self.ask(question))
 
     # Sets and cards --------------------------------------------------------------------------------------------------
 
@@ -87,8 +145,8 @@ class Import:
         return line["id"].split("/")[0] in self.languages
 
     def _cards(self) -> None:
-        there_sets = {s["id"]: s for s in self.server.sets() if self._ours(s)}
-        there = {c["id"]: c for c in self.server.cards() if self._ours(c)}
+        there_sets = {i: s for i, s in self.there_sets.items() if self._ours(s)}
+        there = {i: c for i, c in self.there.items() if self._ours({"set": i.rsplit("-", 1)[0], **c})}
         sets = [s for s in self.catalog.sets if comparable(s) != comparable(there_sets.get(s["id"]))]
         cards = [c for c in self.catalog.cards if comparable(c) != comparable(there.get(c["id"]))]
         # What can't be read isn't gone, and neither is its set.
@@ -98,13 +156,27 @@ class Import:
         gone_sets = sorted(i for i, s in there_sets.items() if i not in set_ids and not s.get("removed"))
         poorer = [c["id"] for c in cards if _loses(c, there.get(c["id"]))]
         self._show(there, sets, cards, gone, gone_sets, poorer)
+        lacking, empty = self._lacking(there)
 
         losses = len(gone) + len(gone_sets) + len(poorer)
-        remove = losses and not self.options.dry_run and self._may_remove(there, gone, gone_sets, poorer)
-        if losses and not remove and poorer:
-            cards = [c for c in cards if c["id"] not in set(poorer)]
+        remove = losses and not self.options.dry_run and self._may_remove(
+            f"remove {len(gone):,} cards and {len(gone_sets):,} sets, and take versions or prices from {len(poorer):,} cards", losses, gone + poorer,
+            [i for i, c in there.items() if not c.get("removed") and not _only_by_hand(c)], "at TCGdex")
         if self.options.dry_run:
             return
+        if not (lacking and self._may_remove(
+                f"remove {len(lacking):,} cards and {len(empty):,} sets that came from the folder of collected cards, and aren't in it any more", len(lacking) + len(empty),
+                lacking, [i for i, c in there.items() if joining.is_collected(c)], "with that folder")):
+            lacking, empty = [], []
+        if not remove:
+            gone, gone_sets = [], []
+        gone, gone_sets = gone + lacking, gone_sets + empty
+        if gone or gone_sets:
+            self.catalog = joining.without(self.catalog, self.joined.waiting, gone, empty)
+            sets = [s for s in sets if s["id"] not in empty]
+            cards = [c for c in self.catalog.cards if comparable(c) != comparable(there.get(c["id"]))]
+        if losses and not remove and poorer:
+            cards = [c for c in cards if c["id"] not in set(poorer)]
         refused: list = []
         if sets:
             refused += _what_it_takes(self.server.deliver_sets, sets)
@@ -114,7 +186,7 @@ class Import:
             self.say(f"Delivered {start + len(chunk):,} of {len(cards):,} cards.")
         if cards:
             self.say("Prices of new cards come when the prices are fetched next time, also for the earlier days that were kept.")
-        if remove:
+        if gone or gone_sets:
             if gone:
                 refused += self.server.deliver_cards(({"id": i, "removed": True} for i in gone), removals=len(gone)).refused
             if gone_sets:
@@ -122,6 +194,18 @@ class Import:
             self.say(f"Removed {len(gone):,} cards and {len(gone_sets):,} sets.")
         if refused:
             raise Problem(f"The server didn't take {len(refused)} lines, such as " + "; ".join(f"{r.get('id')}: {r.get('detail')}" for r in refused[:3]))
+
+    def _lacking(self, there: dict) -> tuple:
+        """Cards that came from the folder and aren't in it any more, and the sets that would be empty without them."""
+        lacking = [i for i in self.joined.lacking if i in there]
+        if not lacking:
+            return [], []
+        self.say(f"  Cards that came from the folder of collected cards, and aren't in it any more: {collected.some(lacking, 20)}")
+        if not self.by_hand.whole:
+            self.say("  Some of its files couldn't be read, so those cards may be there after all. They stay.")
+            return [], []
+        left = {c["set"] for c in self.catalog.cards if c["id"] not in set(lacking)}
+        return lacking, sorted({there[i]["set"] for i in lacking} - left)
 
     def _show(self, there: dict, sets: list, cards: list, gone: list, gone_sets: list, poorer: list) -> None:
         new = [c for c in cards if c["id"] not in there or there[c["id"]].get("removed")]
@@ -131,6 +215,11 @@ class Import:
         if new and there:
             by_set = collections.Counter(c["set"] for c in new)
             self.say("  New: " + ", ".join(f"{s} ({n})" for s, n in by_set.most_common(EXAMPLES)) + (" and more" if len(by_set) > EXAMPLES else ""))
+        if self.by_hand and self.options.dry_run:
+            counts = {name: collections.Counter(c["set"] for c in some) for name, some in (("new", new), ("changed", changed))}
+            for set_, (count, lacking) in self._sets_by_hand().items():
+                if self._ours({"id": set_}):
+                    self.say(f"  {set_}: {count:,} in the folder, {counts['new'][set_]:,} new, {counts['changed'][set_]:,} changed" + (f". Missing: {lacking}" if lacking else ""))
         fields = collections.Counter(f for c in changed for f in _different(c, there[c["id"]]))
         if fields:
             self.say("  Changed: " + ", ".join(f"{f} on {n:,}" for f, n in fields.most_common()))
@@ -142,19 +231,19 @@ class Import:
                 self.say(f"  {title}: " + ", ".join(f"{i} {names.get(i, {}).get('name', '')}".strip() for i in ids[:20])
                          + (f" and {len(ids) - 20:,} more" if len(ids) > 20 else ""))
 
-    def _may_remove(self, there: dict, gone: list, gone_sets: list, poorer: list) -> bool:
-        what = f"remove {len(gone):,} cards and {len(gone_sets):,} sets, and take versions or prices from {len(poorer):,} cards"
-        count, allowed = len(gone) + len(gone_sets) + len(poorer), self.options.allow_removals
-        if allowed is not None:
-            if count <= allowed:
+    def _may_remove(self, what: str, count: int, losing: list, among: list, where: str) -> bool:
+        """`losing` are the cards it is about, and `among` all that came from the same place."""
+        if self.allowed is not None:
+            if count <= self.allowed:
+                self.allowed -= count
                 return True
-            self.problems.append(f"Cards: would {what}, which is more than --allow-removals {allowed}. That was left as it was, and the rest was delivered")
+            self.problems.append(f"Cards: would {what}, which is more than --allow-removals {self.options.allow_removals} lets. That was left as it was, and the rest "
+                                 "was delivered")
             return False
-        have = collections.Counter(i.split("/")[0] for i, c in there.items() if not c.get("removed"))
-        lose = collections.Counter(i.split("/")[0] for i in gone + poorer)
+        have, lose = (collections.Counter(i.split("/")[0] for i in ids) for ids in (among, losing))
         many = [l for l in lose if lose[l] > max(20, have[l] * MOST_REMOVED)]
         if many:
-            self.problems.append(f"Cards: would {what}, which is so many of {', '.join(many)} that something is probably wrong at TCGdex. That was left as it "
+            self.problems.append(f"Cards: would {what}, which is so many of {', '.join(many)} that something is probably wrong {where}. That was left as it "
                                  f"was, and the rest was delivered. If it is right after all, run again with --allow-removals {count}")
         elif self.ask is None:
             self.problems.append(f"Cards: would {what}, and nobody is here to ask. That was left as it was. Run it in a terminal, or with --allow-removals {count}")
@@ -167,7 +256,7 @@ class Import:
     # Pictures ----------------------------------------------------------------------------------------------------------
 
     def _pictures(self) -> None:
-        pictures = Pictures(self.folder)
+        pictures = Pictures(self.folder, by_hand=self.by_hand.files if self.by_hand else None)
         try:
             self._deliver_pictures(pictures)
         finally:
@@ -191,10 +280,16 @@ class Import:
             id_, language = card["id"], card["id"].split("/")[0]
             if id_ not in on_server and not self.options.dry_run:
                 continue
-            series, has = self.catalog.series[card["set"]], there.get(id_, {})
-            found = pictures.candidates(id_, card["set"], series, index)
-            makeshift = pictures.is_makeshift(id_, card["set"], series, has.get("large"), not self.options.dry_run)
-            if "large" in has and not (makeshift and pictures.yields_to_bulk(id_, has["large"])):
+            has, by_hand = there.get(id_, {}), self.joined.pictures.get(id_, ("", 0))
+            at_tcgdex = self.joined.theirs.get(id_, (id_, card["set"]))
+            their, their_set = at_tcgdex or (id_, card["set"])
+            series = self.catalog.series.get(their_set) or self.catalog.series[card["set"]]
+            # An id that only we have may be another card's there.
+            found = pictures.with_the_collected(pictures.candidates(their, their_set, series, index) if at_tcgdex else [], their, by_hand)
+            makeshift = pictures.is_makeshift(their, their_set, series, has.get("large"), not self.options.dry_run)
+            if "large" in has and not pictures.yields_to_folder(their, has["large"], by_hand[1], self.options.again and all(c.source == FOLDER for c in found)):
+                found = [c for c in found if c.source != FOLDER]
+            if "large" in has and not (makeshift and pictures.yields_to_bulk(their, has["large"])):
                 # Whatever TCGdex says today, and also if it is away: this never takes the place of something better.
                 found = [c for c in found if c.source != cardcorpus.NAME]
             state = self._state(pictures, found, has, makeshift)
@@ -406,6 +501,10 @@ def comparable(line) -> dict:
     if "references" in kept:
         kept["references"] = [{k: v for k, v in r.items() if v is not None} for r in kept["references"]]
     return kept
+
+
+def _only_by_hand(line: dict) -> bool:
+    return joining.is_collected(line) and "tcgdex" not in line["extra"]["collected"]
 
 
 def _loses(line: dict, there: Optional[dict]) -> set:

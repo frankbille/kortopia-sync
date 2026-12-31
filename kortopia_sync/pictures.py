@@ -16,9 +16,9 @@ import threading
 from pathlib import Path
 from typing import NamedTuple, Optional
 
-from . import cardcorpus, files
+from . import cardcorpus, collected, files, fingerprints
 from .problem import Problem
-from .web import Refused, Site
+from .web import Answer, Refused, Site
 
 INDEX = "/index.json"
 # TCGdex has pictures of these without having them in its list. Its own server makes the same exception.
@@ -73,6 +73,28 @@ SOURCES = {s.name: s for s in (
 )}
 
 
+FOLDER = "collected"  # the cards that were collected by hand, as a source. The address is the beginning of the picture's checksum
+TCGDEX_WIDTH = fingerprints.WIDTH
+
+
+class Folder:
+    """The pictures in the folder of collected cards, in the place of a site."""
+    host = "The folder of collected cards"
+
+    def __init__(self, paths: dict):
+        self.paths = paths  # picture -> file
+
+    def ask(self, picture: str) -> Answer:
+        try:
+            data = self.paths[picture].read_bytes()
+        except (KeyError, OSError):
+            data = b""
+        return Answer(200, {}, data) if collected.checksum(data) == picture else Answer(404, {}, b"")
+
+    def stop(self) -> None:
+        pass
+
+
 class Candidate(NamedTuple):
     source: str
     large: str
@@ -80,12 +102,14 @@ class Candidate(NamedTuple):
 
 
 class Pictures:
-    def __init__(self, folder: Path, sources: Optional[dict] = None):
-        self.folder, self.sources = folder / "pictures", sources or SOURCES
+    def __init__(self, folder: Path, sources: Optional[dict] = None, by_hand: Optional[dict] = None):
+        """`by_hand` is where the pictures in the folder of collected cards are."""
+        self.folder, self.sources = folder / "pictures", {**(sources or SOURCES), FOLDER: Source(FOLDER, "", 4, 0)}
         # What is known about each address: the checksum of what it gave, or the day it had nothing.
         self.about = folder / "pictures.json"
         self.known: dict = files.read_json(self.about, {})
         self.sites = {name: Site(s.address, pause=s.pause, patience=PATIENCE) for name, s in self.sources.items()}
+        self.sites[FOLDER] = Folder(by_hand or {})
         self.bulk = cardcorpus.read(folder) if cardcorpus.NAME in self.sources else None
         if self.bulk:
             source = self.sources[cardcorpus.NAME]
@@ -137,8 +161,17 @@ class Pictures:
             found.append(Candidate("scrydex", f"/pokemon/me55c-{SCRYDEX[number]}/large", None))
         return found
 
+    def with_the_collected(self, found: list, card: str, by_hand: tuple) -> list:
+        """`by_hand` is the picture in the folder of collected cards, and its width: the larger one wins."""
+        picture, its_width = by_hand
+        if picture in self.sites[FOLDER].paths or picture and self._path(FOLDER, picture).exists():
+            widths = {"tcgdex": TCGDEX_WIDTH, cardcorpus.NAME: self.bulk.cards.get(card, (0, ""))[0] if self.bulk else 0}
+            place = next((n for n, c in enumerate(found) if c.source in widths and widths[c.source] < its_width), len(found))
+            found = [*found[:place], Candidate(FOLDER, picture, None), *found[place:]]
+        return found
+
     def is_makeshift(self, card: str, set_: str, series: str, there: Optional[str], look: bool) -> bool:
-        """Whether the server's large picture, with the checksum `there`, is from CardCorpus' bulk download, or a wrong one of TCGdex's.
+        """Whether the server's large picture, with the checksum `there`, is from CardCorpus' bulk download or the folder of collected cards, or a wrong one of TCGdex's.
 
         Then a better source is asked again. Without `look`, nothing is fetched or removed.
         """
@@ -150,7 +183,7 @@ class Pictures:
             self._set_aside(place, kept)
         if there is None:
             return False
-        if self._is_from_bulk(card, there) or self.known.get(f"wrong {place}") == there:
+        if self._is_from_bulk(card, there) or self._is_from_folder(there) or self.known.get(f"wrong {place}") == there:
             return True
         if not wrong or not self.bulk or self.known.get(f"looked at {place}") == there:
             return False
@@ -165,7 +198,12 @@ class Pictures:
 
         A card that isn't in the list of wrong ones any more may have been right all the time. Then only TCGdex itself replaces what it gave.
         """
-        return card in WRONG_AT_TCGDEX or self._is_from_bulk(card, there)
+        return card in WRONG_AT_TCGDEX or self._is_from_bulk(card, there) or self._is_from_folder(there)
+
+    def yields_to_folder(self, card: str, there: str, width: int, asked_for: bool) -> bool:
+        """Whether a picture from the folder of collected cards may take the place of the server's. Not if nobody knows where that is from, as it may be larger,
+        unless it was `asked_for`: the folder with pictures.json may be lost."""
+        return self._is_from_folder(there) or self._is_from_bulk(card, there) or width > TCGDEX_WIDTH or asked_for
 
     def _set_aside(self, place: str, checksum: str) -> None:
         """Only the checksum of a wrong picture of TCGdex's is kept. The picture itself would be used on the day when TCGdex has the right one."""
@@ -178,6 +216,9 @@ class Pictures:
     def _is_from_bulk(self, card: str, checksum: str) -> bool:
         mine = self.bulk.cards.get(card, (0, ""))[1] if self.bulk else ""
         return checksum == self.checksum(cardcorpus.NAME, mine) or any(name.startswith(cardcorpus.NAME + " ") for name in self._gave(checksum))
+
+    def _is_from_folder(self, checksum: str) -> bool:
+        return any(name.startswith(FOLDER + " ") for name in self._gave(checksum))
 
     def _gave(self, checksum: str) -> list:
         """The addresses that gave a picture."""
@@ -262,7 +303,10 @@ class Pictures:
         if answer.status != 200:
             self.refused[source] = f"{self.sites[source].host} turned us away (it answered {answer.status})"
             return False
-        picture = usable(answer.data)
+        try:
+            picture = usable(answer.data)
+        except NotConverted:
+            picture = None
         if picture is None:
             self.strange.append(name)
             return False
@@ -292,6 +336,10 @@ def pokemontcg(set_id: str, number: str, wrong_at_tcgdex: bool) -> Optional[tupl
     if set_id == "exu" and number == "%3F":
         number = "question"
     return POKEMONTCG[set_id], number
+
+
+class NotConverted(Problem):
+    """This picture couldn't be. Others can."""
 
 
 def usable(picture: bytes) -> Optional[bytes]:
@@ -337,12 +385,12 @@ def jpeg(picture: bytes, kind: str, width: Optional[int] = None) -> bytes:
         else:
             raise Problem("Some pictures have to be converted. That needs macOS, or ImageMagick (magick)")
         if not after.exists():
-            raise Problem("A picture couldn't be converted")
+            raise NotConverted("A picture couldn't be converted")
         return after.read_bytes()
 
 
 def _run(folder: str, *command) -> str:
     done = subprocess.run([str(c) for c in command], cwd=folder, capture_output=True, text=True)
     if done.returncode:
-        raise Problem(f"A picture couldn't be converted: {(done.stderr or done.stdout).strip()[:200]}")
+        raise NotConverted(f"A picture couldn't be converted: {(done.stderr or done.stdout).strip()[:200]}")
     return done.stdout
