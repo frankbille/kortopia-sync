@@ -21,6 +21,7 @@ from . import tcgdex
 from .problem import Problem
 
 SETS = "collected-sets.json"
+LANGUAGES = ("en", "ja", "zh-tw", "zh-cn")
 ABOUT_A_SET = {"official", "releaseDate", "series", "name", "language", "tcgdex", "same"}
 LARGEST_JSON, LARGEST_PICTURE = 100_000, 50_000_000
 # The promos print these after the number, "001/SV-P", and TCGdex has them as the ids of the sets in the other Asian languages. The app's scanner goes by it.
@@ -146,6 +147,8 @@ def _about_the_sets(path: Path) -> dict:
 def _fault_in(about) -> Optional[str]:
     if not isinstance(about, dict) or not isinstance(about.get("language"), str) or not isinstance(about.get("sets", {}), dict):
         return "has to have a language, and sets"
+    if about["language"] not in LANGUAGES:
+        return f"has a language that isn't one of {', '.join(LANGUAGES)}"
     for code, set_ in about.get("sets", {}).items():
         if not isinstance(set_, dict) or not set(set_) <= ABOUT_A_SET:
             return f"has something else than {', '.join(sorted(ABOUT_A_SET))} for {code}"
@@ -156,6 +159,8 @@ def _fault_in(about) -> Optional[str]:
                 return f"has an official for {code} that isn't a number from 1 to 1000"
             if field == "releaseDate" and not _is_day(value):
                 return f"has a releaseDate for {code} that isn't a day such as 2030-06-15"
+            if field == "language" and value not in LANGUAGES:
+                return f"has a language for {code} that isn't one of {', '.join(LANGUAGES)}"
             if field == "same" and not (isinstance(value, list) and all(isinstance(n, str) for n in value)):
                 return f"has a same for {code} that isn't a list of card numbers such as [\"007\"]"
             if field not in ("official", "releaseDate", "same") and not _is_text(value):

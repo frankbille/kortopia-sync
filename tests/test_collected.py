@@ -117,7 +117,7 @@ class Reading(FolderCase):
         self.folder.card()
         self.read()
         sets = self.folder.path / "collected-sets.json"
-        for name, content in {"broken": "{", "no language": "{}",
+        for name, content in {"broken": "{", "no language": "{}", "wrong language": '{"language": "cn"}', "wrong language of a set": {"language": "cn"},
                               "date": {"releaseDate": "2030-13-01"}, "date without dashes": {"releaseDate": "20300101"},
                               "unknown field": {"colour": "green"}, "official as text": {"official": "64"},
                               "same as text": {"same": "007"}}.items():

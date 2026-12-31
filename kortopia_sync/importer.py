@@ -46,7 +46,7 @@ class Import:
         self.moving = _Progress(say)
         self.by_hand: Optional[collected.Folder] = None
         self.allowed = options.allow_removals
-        unknown = [l for l in self.languages if l not in ("en", "ja", "zh-tw", "zh-cn")]
+        unknown = [l for l in self.languages if l not in collected.LANGUAGES]
         if unknown or not self.languages:
             raise Problem(f"Not a language we have cards for: {', '.join(unknown) or 'none'}. There are en, ja, zh-tw and zh-cn")
 
