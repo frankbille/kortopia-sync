@@ -6,11 +6,11 @@ Research for #9, done on 31 December 2026, all pages read that day. Nothing in t
 
 **PokeInvest, PSA first, then CGC, BGS, TAG, ACE and SGC.** It is the one source found with real prices for graded cards that says they may be shown in an app and that answers agents without a key, within limits it publishes.
 
-In the test, 18 of the 20 cards were found. 15 of those had a PSA 10 and a PSA 9 price, 12 a PSA 8 price, each with the sales behind it. Prices are in US dollars and are rebuilt every night.
+In the test, 18 of the 20 cards were found; 15 had a PSA 10 and a PSA 9 price, 12 a PSA 8 price, each with the sales behind it. Prices are in US dollars, rebuilt every night.
 
 The owner says yes to one of three things:
 
-1. PokeInvest without a key, within its published limits, once the one open point below is answered in writing.
+1. PokeInvest without a key, within its published limits, once the open point below is answered in writing.
 2. One free key (500 calls a month, an email address, no card). The no-key rule forbids this today.
 3. No fetched prices. The user writes the value of a graded card themselves.
 
@@ -28,7 +28,7 @@ The product id is not a key on its own. [Dictionary](https://www.pokeinvest.io/d
 
 **Limits and keys.** Without a key the card endpoints answer "10 calls a day per address, from a server or a script" and the MCP server "300 tool calls a day" ([data-api](https://www.pokeinvest.io/data-api), [MCP page](https://www.pokeinvest.io/pokemon-card-mcp-server)). [robots.txt](https://www.pokeinvest.io/robots.txt) disallows `/api/` but allows `/api/card/`, `/api/set/` and `/api/price?`; `/mcp` is not disallowed, so keyless fetching goes through the MCP server or `/api/price`. A free key gives "500 calls a month on every endpoint", no card, issued instantly ([commercial use](https://www.pokeinvest.io/data/commercial-use), [data-api](https://www.pokeinvest.io/data-api)). What no plan covers: "Passing on the raw data" and card images.
 
-**The permission question, plainly.** The [terms](https://www.pokeinvest.io/terms) (March 29, 2026) forbid automated access "without permission" and redistribution "except as a data plan allows". What is clear, in their own words: with the free key, showing the prices in an app and storing them is allowed on every plan, the free key included ([developers](https://www.pokeinvest.io/developers): "Every plan, the free key included, may show the prices to its own users"). Without a key, showing is allowed too: the [MCP page](https://www.pokeinvest.io/pokemon-card-mcp-server) answers "Can I show the prices it returns to my own users? Yes", with the credit link, and [developers](https://www.pokeinvest.io/developers) lists "No key" as a plan in its own keys-and-limits table, 10 calls a day per address, offered "from a server or a script". What no page says is whether a program may use the MCP server every day: the 300 keyless calls a day are published, but not that a daily program may rely on them. That is the one open point; before daily keyless fetching, the owner should get it answered in writing, or accept the published pages as the permission.
+**The permission question, plainly.** The [terms](https://www.pokeinvest.io/terms) (March 29, 2026) forbid automated access "without permission" and redistribution "except as a data plan allows". What is clear, in their own words: with the free key, showing the prices in an app and storing them is allowed on every plan, the free key included ([developers](https://www.pokeinvest.io/developers): "Every plan, the free key included, may show the prices to its own users"). Without a key, showing is allowed too: the [MCP page](https://www.pokeinvest.io/pokemon-card-mcp-server) answers "Can I show the prices it returns to my own users? Yes", with the credit link, and [developers](https://www.pokeinvest.io/developers) lists "No key" as a plan in its own keys-and-limits table, 10 calls a day per address, offered "from a server or a script". What no page says is whether a program may use the MCP server every day: the 300 keyless calls a day are published, but not that a daily program may rely on them. That is the one open point; before daily keyless fetching, get it answered in writing, or accept the published pages as the permission.
 
 ## The test with the 20 cards
 
@@ -36,11 +36,11 @@ The product id is not a key on its own. [Dictionary](https://www.pokeinvest.io/d
 
 - **Found:** 18 of the 20. Two Japanese cards could not be found; only their names were tried (name and number, with retries), because no keyless endpoint that robots.txt allows reads a product id: the MCP server and `/api/card/` read a bare number as PokeInvest's own id, `/api/price` takes a name, `/api/prices/` is disallowed, even though TCGdex has product ids for both. Of the 18, 15 matched by product id (answer id equals our record's id), 3 by name, set and number only. Across all 40 cards, 38 were found, 31 by product id, 7 by name only. Neither label means surely the same card (see Matching).
 - **Prices:** of the 18 found, 15 had a PSA 10 price, 15 a PSA 9 price, 12 a PSA 8 price. 12 had all three. Other companies: CGC on 14, TAG on 12, BGS on 11, ACE on 11, SGC on 8.
-- **Evidence:** sales behind a price were 1 to 26 (median 6 to 9 by grade); the newest sale a median of about 10 days old. Some prices rest on one old sale, marked `basis: last`. They are weak.
+- **Evidence:** sales behind a price were 1 to 26 (median 6 to 9 by grade); the newest sale a median of about 10 days old. Some prices rest on one old sale, marked `basis: last`.
 
 ## The rule: a number of times the ordinary price
 
-Tested with real prices. The ordinary price is ours: the Cardmarket price file of 30 December 2026, the same file the sync fetches, for the same card and version, at one fixed rate named here: 1 EUR = 1.17 USD. Made from the first 20 cards, tested on the other 20, using only prices with a median behind them. No card was left out: an earlier pass dropped one card after seeing its prices; this pass puts it back.
+Tested with real prices. The ordinary price is ours: the Cardmarket price file of 30 December 2026, the same file the sync fetches, for the same card and version, at one fixed rate: 1 EUR = 1.17 USD. Made from the first 20 cards, tested on the other 20, using only prices with a median behind them. No card was left out: an earlier pass dropped one card after seeing its prices; this pass puts it back.
 
 - **PSA 10:** fit median 19.6 times the ordinary price (range 3.2 to 334). On the 13 test cards, off by a median of 62%, worst 237%.
 - **PSA 9:** fit median 3.6 times (range 1.0 to 48). Test on 12 cards: off by a median of 58%, worst 93%. Cheap cards (ordinary price under 5 EUR) were worse: 74% against 42% for dearer cards. The grading fee eats the gap on cheap cards, as the issue suspected.
@@ -48,7 +48,9 @@ Tested with real prices. The ordinary price is ours: the Cardmarket price file o
 
 20 cards only give an idea, and the idea is: not good enough alone.
 
-Our ordinary price and PokeInvest's own ungraded price usually agree (median ratio 1.1 over the 35 cards that have both), but differ much for a few: two sit at 6 to 8 times, a few the other way. The rule divides by our ordinary price, so there part of the error is the ordinary price, not the grading. The card put back is one where both sources agree the ordinary price is low, over hundreds of sales at PokeInvest; its graded prices are real sales, and its multiplier is huge only because the card is cheap.
+[PokeInvest's blog](https://www.pokeinvest.io/blog/psa-10-vs-psa-9-price-difference) measured PSA 10 against PSA 9 over 2,964 cards (7 October 2026): typically 4.0 times the PSA 9 of the same card, half of cards between 2.7 and 6.2 times. It comes from the seller of the data, so read it as their claim.
+
+Our ordinary price and PokeInvest's own ungraded price usually agree (median ratio 1.1 over 35 cards), but differ much for a few: two sit at 6 to 8 times, a few the other way. The rule divides by our ordinary price, so there part of the error is the ordinary price, not the grading. The card put back is one where both sources agree the ordinary price is low, over hundreds of sales at PokeInvest; its graded prices are real sales, its multiplier huge only because the card is cheap.
 
 **Can one company's prices be used for another's grades? No.** Counting only prices with a median on both sides: a CGC 9 sold for a median of 0.54 times the PSA 9 (19 cards, range 0.16 to 0.80), a CGC 10 for 0.31 times the PSA 10 (21 cards, 0.05 to 0.48), a BGS 9 for 0.63 (9 cards), an ACE 9 for 0.66 (6 cards). A CGC 9.5 sat near a PSA 9 (0.91, 14 cards). TAG was closest but there were too few cards to say. The grades are not interchangeable.
 
@@ -71,7 +73,7 @@ Still possible, each waiting for the owner's yes. None was fetched from.
 | PokeInvest, free key | The same, 500 calls a month; showing and saving allowed on every plan with the credit | the same |
 | [CardVolume](https://cardvolume.com/developers/) | Free API, no key, read-only. "Market price is the median of at least 5 verified sales in 90 days for one exact version, grader and grade." USD | 212 cards in all, 65 of them Pokémon (30 December 2026); refresh rate not stated |
 | [Pokémon Price Tracker](https://www.pokemonpricetracker.com/pricing) | Free plan lists "RAW & PSA Card Prices" from eBay and Fanatics Collect sales, 100 credits a day, and API keys ("Up to 2" in its plan table), but no commercial use licence: the table says "Not included" on the free and $9.99 plans, included from $99 a month. [robots.txt](https://www.pokemonpricetracker.com/robots.txt) disallows `/api/` | not stated on the pricing page |
-| [CompsAPI](https://compsapi.com/pricing) | eBay sold listings with grader and grade. Free plan "about 3 items a day" (100 requests a month); more costs money. Its [terms](https://compsapi.com/terms) allow polling, storing and showing in one's own product, but forbid passing on raw sales "as a dataset, a feed or an API" | card count not stated |
+| [CompsAPI](https://compsapi.com/pricing) | eBay sold listings with grader and grade. Free plan "about 3 items a day" (100 requests a month). Its [terms](https://compsapi.com/terms) allow polling, storing and showing in one's own product, but forbid passing on raw sales "as a dataset, a feed or an API" | card count not stated |
 
 Ruled out, one line each:
 
@@ -85,9 +87,9 @@ Ruled out, one line each:
 | [Heritage Auctions](https://www.ha.com) and [Goldin](https://goldin.com) | The home page refuses a program, or the terms could not be read. Nothing collected. |
 | [PokeTrace](https://poketrace.com) | Graded prices need an account; API tiers are paid. |
 | [TCG API](https://tcgapi.dev/pricing) | Free tier needs a key and is non-commercial; graded prices only in paid tiers. |
-| [Market Movers](https://www.marketmoversapp.com) | Sports card app with sales comps back to 2001; plans from $9.99 a month. Paid. |
+| [Market Movers](https://www.marketmoversapp.com) | Sports card app with sales comps; plans from $9.99 a month. Paid. |
 | [Alt](https://alt.xyz) | A marketplace for graded sports cards, not a price source we may fetch. |
-| Cardmarket's price file | Only product ids and prices, no names, so the file cannot show by itself that it holds no graded products. Indirectly: its 81,955 rows sit in 12 categories (51 is singles), and TCGdex's 39,880 cards, linked to Cardmarket products, have none graded by name. Not certain. |
+| Cardmarket's price file | Only product ids and prices, no names, so the file cannot show by itself that it holds no graded products. Indirectly: its 81,955 rows sit in 12 categories, and TCGdex's 39,880 cards, linked to Cardmarket products, have none graded by name. Not certain. |
 | [TCGplayer](https://www.tcgplayer.com) and [TCGcsv](https://tcgcsv.com) | Raw cards only; no graded products found in the mirror. |
 | [TCGdex](https://tcgdex.dev) | No graded prices. Its card answers carry prices from TCGplayer as well as from Cardmarket (31 of our 40 card records have both). |
 | [gradingmetric.com](https://www.gradingmetric.com/blog/raw-vs-graded-card-value-comparison) | Its "4-15x" for a PSA 10 is its own claim on a sports card site; the same page says 6-8x for modern cards. Theirs, not tested here. |
@@ -99,6 +101,6 @@ Public dataset searches found nothing usable. No headless browser, no other user
 
 **In the sync.** A new source module beside `cardmarket.py`: fetch within the published limits and deliver. Plus a matching table from our card and version ids to the source's card ids, worked out and tested before any price is delivered, with the printing checked and not only the product id; two of the 40 test cards could not be matched at all. Prices would arrive in USD, a new currency beside EUR.
 
-**In the server.** A price line today is per card and version, for one source, currency and day ([API.md](https://github.com/frankbille/kortopia-server/blob/main/docs/API.md)). A graded price needs the company and grade in the line; the server treats company and grade as one thing on a copy, "so a price can be saved for it later" ([DECISIONS.md](https://github.com/frankbille/kortopia-server/blob/main/docs/DECISIONS.md), "Graded copies"). `/changes/prices` would carry it, a portfolio would use the graded price for a graded copy, `/rates` converts (EUR base, USD included), and for the call budget the server must tell the sync which cards are graded in portfolios.
+**In the server.** A price line is per card and version, for one source, currency and day ([API.md](https://github.com/frankbille/kortopia-server/blob/main/docs/API.md)). A graded price needs the company and grade in the line; the server treats company and grade as one thing on a copy, "so a price can be saved for it later" ([DECISIONS.md](https://github.com/frankbille/kortopia-server/blob/main/docs/DECISIONS.md), "Graded copies"). `/changes/prices` would carry it, a portfolio would use the graded price for a graded copy, `/rates` converts (EUR base, USD included), and for the call budget the server must tell the sync which cards are graded in portfolios.
 
-**In the app.** Show the graded price for a graded copy, by company and grade, instead of the ordinary price, converted with `/rates`, with the words "Prices by PokeInvest" and a link where the prices are shown. If the owner chooses user-written values instead: a field on the copy for the value, since the server already stores company and grade per copy.
+**In the app.** Show the graded price for a graded copy, by company and grade, instead of the ordinary price, converted with `/rates`, with the words "Prices by PokeInvest" and a link where the prices are shown. If the owner chooses user-written values instead: a field on the copy for the value, the server already stores company and grade per copy.
