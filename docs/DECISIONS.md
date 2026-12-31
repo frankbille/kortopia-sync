@@ -69,7 +69,7 @@ The app's three sources have pictures for nearly all English cards, but not for 
 |---|---|---|---|
 | [CardCorpus in bulk](https://huggingface.co/datasets/cardcorpus/pokemon-card-pictures) ([guide](https://pokemon.cardcorpus.com/v1/docs/guide.md)) | Nearly all that is missing in Japanese and Chinese, by its own list | "Shared for research and for identifying cards. No licence to them is granted here." Free, no key. Asks for the bulk download and not to be crawled | **Used**, see below. Many Chinese pictures are small, under 400 pixels wide. New and anonymous |
 | [TCGdex](https://tcgdex.dev/faq) | What people add over time | As today | Comes by itself with the next import |
-| [PTCG-CHS-Datasets](https://github.com/duanxr/PTCG-CHS-Datasets) | Simplified Chinese | "Non-commercial, academic, or research purposes" | Has other sets than TCGdex, so the ids would need work |
+| [PTCG-CHS-Datasets](https://github.com/duanxr/PTCG-CHS-Datasets) | Simplified Chinese | "Non-commercial, academic, or research purposes", and not to be made available to others | Looked at for #17: [don't use it](#simplified-chinese-from-ptcg-chs-datasets) |
 | [Limitless](https://limitlesstcg.com/legal) | Japanese | Says nothing about programs | Ask first |
 | [Serebii](https://www.serebii.net) | Japanese | "All Content is © Copyright of Serebii.net" | Ask first |
 | [Scrydex](https://scrydex.com/terms) | Japanese, and the 30th Classic Collection in English | Its permission to show and store pictures is written for users of its paid API | **Used for 30 cards**, see [below](#scrydex). Not for Japanese |
@@ -118,6 +118,18 @@ the reprints have a gold border and a large logo with "30", and `en/30th-c-001` 
 | The app's 48 saved photos | 48 | 36, 36, each with the same answer | 8, 8 | 4, 4 |
 
   In the photos, the right card is now the best match by its artwork in 47 of 48, and was in 25. It still asks as often, because a reprint has its original's name and number, and only the logo tells them apart.
+
+### Simplified Chinese from PTCG-CHS-Datasets
+
+For #17. Looked at on 31 December 2026, for its cards as well as its pictures. **Recommended: don't use it, and wait for TCGdex. The owner hasn't chosen yet.** All of it is in [simplified-chinese.md](simplified-chinese.md).
+
+- **Nobody has given permission.** Its [README](https://github.com/duanxr/PTCG-CHS-Datasets#disclaimer-for-usage-of-ptcg-chs-datasets) forbids making it "available to any third parties", which is what our server would do. Its maintainer
+  [says](https://github.com/duanxr/PTCG-CHS-Datasets/issues/10) that it comes from Pokémon Shanghai's channels on WeChat, and that they "can't give permission on behalf of the rights holders". The [terms](https://www.pokemon.cn/termofuse/) of Pokémon Shanghai's website
+  allow personal entertainment only. Whether those also cover WeChat is in doubt: the terms there need an account, and weren't read.
+- **The data is good.** 13,552 different cards, among them all of CSV9.5C, CS3aC, CBB5C and CSDC with number, printed size, name and rarity. Of the 48 cards that we have too, all numbers are the same, and where the two differ the dataset is mostly right. New sets come within days or weeks.
+- **The ids would hold for a part.** TCGdex lists 41 of the sets without cards, 6,865 cards in all. In 36 of them, with 6,082 cards, the codes and sizes fit, but how TCGdex will write the numbers isn't settled. For Gem Packs, promos and sets such as CSDC we would have to make up ids.
+- **The list would mostly do without pictures.** By a careful guess, 70% of the 6,865 cards share their picture with a Japanese or Taiwanese card, and the scanner could use that one's fingerprint. Without a fingerprint such a card can be searched for, but not scanned.
+- **Turned down as well**: offering the cards to TCGdex with a program. It has closed three such pull requests, as it only takes what people write themselves.
 
 ## Fingerprints for the scanner
 
