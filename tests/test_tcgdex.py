@@ -28,6 +28,18 @@ def cardmarket(number, **fields):
 
 
 class Sets(unittest.TestCase):
+    def test_two_sets_with_one_id(self):
+        """The one whose file has the id as its name is right, whichever comes first."""
+        for wrong in ("Aaa", "Zzz"):
+            with self.subTest(wrong):
+                repository = [series("Koke", asian=True, name={"zh-cn": "苔"}, sets=[
+                    cards_set(wrong, "own1", {"1": card({"zh-cn": "小石"}), "2": card({"zh-cn": "小石"})}, name={"zh-cn": "石子"}),
+                    cards_set("own1", "own1", {"1": card({"zh-cn": "小蕨"})}, name={"zh-cn": "蕨谷"})])]
+                repository[0]["sets"].sort(key=lambda s: s["file"])
+                catalog = read(repository, ["zh-cn"])
+                self.assertEqual([c["name"] for c in catalog.cards], ["小蕨"])
+                self.assertEqual(dict(catalog.left_out), {f"in Koke/{wrong}, which has the id of another set": 2})
+
     def test_ids_and_names_per_language(self):
         both = {"en": "Moss Hollow", "ja": "コケのくぼみ"}
         repository = [

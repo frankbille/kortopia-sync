@@ -241,7 +241,7 @@ class _Merge:
         unclear = [id_ for id_, card in self.ours[own].items() if UNNUMBERED.fullmatch(card.label) and plain(card.name) in came_first and id_ not in self.given]
         for id_ in unclear:
             del self.ours[own][id_]
-        other_names = []
+        other_names, are_same = [], (self.folder and self.folder.sets.get(own, {}).get("by hand") or {}).get("same", [])
         for line in lines:
             number = line["id"][len(set_["id"]) + 1:]
             id_ = mine.get(key(number))
@@ -252,7 +252,7 @@ class _Merge:
                 self._use(f"{own}-{number}", own, line)
                 continue
             card = self.ours[own][id_]
-            if not same_name(card.name, line["name"]):
+            if not same_name(card.name, line["name"]) and card.label not in are_same:
                 other_names.append(id_)
                 if id_ in self.given:
                     self.stays.add(id_)
@@ -276,7 +276,7 @@ class _Merge:
         self.set_lines[own] = self._set_line(own, set_)
         if other_names:
             self.notes.append(f"{len(other_names)} cards of {own} have another name at TCGdex than in the folder. What the server has of them stays, and new ones are "
-                              f"TCGdex's: {collected.some(other_names)}")
+                              f"TCGdex's. If they are the same cards, write their numbers as \"same\" for the set in {SETS}: {collected.some(other_names)}")
         if unclear:
             self.notes.append(f"{len(unclear)} cards of {own} have no printed number, and may be the same at TCGdex and in the folder. What the server hasn't got of them was "
                               f"left out: {collected.some(unclear)}")
@@ -303,7 +303,7 @@ class _Merge:
             return dict(self.there_sets.get(set_) or theirs or {"id": set_, "name": set_.split("/")[1]})
         by_hand = {f: v for f, v in (about["by hand"] or {}).items() if f in ("name", "official", "releaseDate", "series")}
         base = theirs or {k: v for k, v in self._listed(set_)[0].items() if k in ("official", "releaseDate", "series")}
-        return {"name": about["name"], **base, **by_hand, "id": set_}
+        return {f: v for f, v in {"name": about["name"], **base, **by_hand, "id": set_}.items() if v is not None}
 
     def _put_in_order(self) -> None:
         by_set = collections.defaultdict(list)

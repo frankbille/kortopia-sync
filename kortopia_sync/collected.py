@@ -21,7 +21,7 @@ from . import tcgdex
 from .problem import Problem
 
 SETS = "collected-sets.json"
-ABOUT_A_SET = {"official", "releaseDate", "series", "name", "language", "tcgdex"}
+ABOUT_A_SET = {"official", "releaseDate", "series", "name", "language", "tcgdex", "same"}
 LARGEST_JSON, LARGEST_PICTURE = 100_000, 50_000_000
 # The promos print these after the number, "001/SV-P", and TCGdex has them as the ids of the sets in the other Asian languages. The app's scanner goes by it.
 PROMOS = {"SMP": "SM-P", "SSP": "S-P", "SVP": "SV-P", "MP": "M-P", "30thP": "30th-P"}
@@ -149,11 +149,15 @@ def _fault_in(about) -> Optional[str]:
         if not isinstance(set_, dict) or not set(set_) <= ABOUT_A_SET:
             return f"has something else than {', '.join(sorted(ABOUT_A_SET))} for {code}"
         for field, value in set_.items():
+            if value is None and field in ("official", "releaseDate", "series"):
+                continue  # TCGdex is wrong about it, and nobody knows better
             if field == "official" and not (type(value) is int and 0 < value <= 1000):
                 return f"has an official for {code} that isn't a number from 1 to 1000"
             if field == "releaseDate" and not _is_day(value):
                 return f"has a releaseDate for {code} that isn't a day such as 2030-06-15"
-            if field not in ("official", "releaseDate") and not _is_text(value):
+            if field == "same" and not (isinstance(value, list) and all(isinstance(n, str) for n in value)):
+                return f"has a same for {code} that isn't a list of card numbers such as [\"007\"]"
+            if field not in ("official", "releaseDate", "same") and not _is_text(value):
                 return f"has a {field} for {code} that isn't text"
     return None
 
