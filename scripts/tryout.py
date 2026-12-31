@@ -13,7 +13,7 @@ from http.server import ThreadingHTTPServer  # noqa: E402
 from kortopia_sync import __main__ as program, fingerprints, pictures  # noqa: E402
 from kortopia_sync.importer import Import  # noqa: E402
 from kortopia_sync.server import Server  # noqa: E402
-from tests import pretend, repository, test_fingerprints  # noqa: E402
+from tests import folder as by_hand, pretend, repository, test_fingerprints  # noqa: E402
 
 IMAGE = sys.argv[1] if len(sys.argv) > 1 else "ghcr.io/frankbille/kortopia-sync:try"
 SERVER_IMAGE = "ghcr.io/frankbille/kortopia-server:latest"
@@ -73,8 +73,8 @@ def step(text):
     print(f"ok  {text}  ({time.monotonic() - START:.0f} s)", flush=True)
 
 
-def cards(more=False):
-    """What the pretend TCGdex has. Later there is one card more."""
+def cards(more=False, moss2=()):
+    """What the pretend TCGdex has. Later there is one card more, and then the numbers `moss2` of a set that somebody collected by hand."""
     product = lambda n: {"thirdParty": {"cardmarket": n}}
     moss = {"1": repository.card("Pebblit", variants=[{"type": "normal", **product(101)}, {"type": "reverse", **product(101)}]),
             "2": repository.card("Fernling", variants=[{"type": "holo", **product(102)}, {"type": "holo", "stamp": ["staff"], **product(102)}])}
@@ -84,7 +84,10 @@ def cards(more=False):
     return repository.pack([
         repository.series("Hollow", [repository.cards_set("Moss Hollow", "moss1", moss)]),
         repository.series("H", [repository.cards_set("H1", "H1", {"001": repository.card(both("Pebb"), variants=[{"type": "normal", **product(201)}])},
-                                                     name=both("Moss"))], name=both("Hollow"), asian=True)])
+                                                     name=both("Moss"))], name=both("Hollow"), asian=True),
+        repository.series("K", [repository.cards_set(code, code, {n: repository.card({"zh-cn": by_hand.name_of(code, n)}, illustrator="Test Painter") for n in numbers},
+                                                     name={"zh-cn": by_hand.SET_NAMES[code]}) for code, numbers in (("FERN1C", ("001",)), ("MOSS1C", moss2))],
+                          name={"zh-cn": "苔"}, asian=True)])
 
 
 def fingerprints_of(language, method="vision2-crop1"):
@@ -93,14 +96,14 @@ def fingerprints_of(language, method="vision2-crop1"):
     return {line["card"]: [base64.b64decode(data) for data in line["fingerprints"]] for line in found}
 
 
-def bring_in(folder, crop=1, fails=None, again=False):
+def bring_in(folder, crop=1, fails=None, again=False, languages="en,ja,zh-tw", agree=False):
     """The import, as it runs on a Mac, but with pretend sources and a pretend cardtool."""
     said = []
     tool = fingerprints.Tool(folder, said.append)
     test_fingerprints.install(tool.binary, test_fingerprints.cardtool(crop))
     (tool.here / "method").write_text(f"vision2-crop{crop}")
-    options = program.arguments(["import", "--languages", "en,ja,zh-tw", *(["--again"] if again else [])])
-    problems = Import(folder, Server(f"http://localhost:{PORT}", MAC_KEY), ["en", "ja", "zh-tw"], options, say=said.append, ask=lambda q: False).run()
+    options = program.arguments(["import", "--languages", languages, *(["--again"] if again else [])])
+    problems = Import(folder, Server(f"http://localhost:{PORT}", MAC_KEY), languages.split(","), options, say=said.append, ask=lambda q: agree).run()
     assert [p for p in problems if fails and fails in p] if fails else not problems, (problems, said)
     return "\n".join(said)
 
@@ -208,6 +211,32 @@ def go():
         points = call("/cards/en/moss1-3/prices/history", key=ADMIN)["series"][0]["points"]
         assert [(p["day"], p["market"]) for p in points] == [(YESTERDAY.isoformat(), 700), (TODAY.isoformat(), 800)], points
         step("a new card gets its price in the next run, also for the day before")
+
+        collected = by_hand.Cards(Path(folder) / "collected")
+        for shade, number in enumerate(("001", "002", "WAT", "NaN1")):
+            collected.card(number, picture=picture(20 + shade))
+        collected.about(MOSS1C={"official": 2, "releaseDate": "2030-06-15"})
+        os.environ["KORTOPIA_COLLECTED"] = str(collected.path)
+        said = bring_in(Path(folder), languages="zh-cn")
+        assert "5 new cards" in said and "4 from collected" in said and "Delivered 4 fingerprints of 4 cards" in said, said
+        first = call("/sets/zh-cn/MOSS1C", key=ADMIN)
+        assert [c["number"] for c in first["cards"]] == ["001", "002", "MOSS1C", "WAT"] and first["set"]["official"] == 2, first
+        assert first["cards"][0] | {"names": {"en": "Pebblit"}, "printed": "1/2", "rarity": "Common"} == first["cards"][0], first
+        for place in (str(collected.path), ""):
+            os.environ["KORTOPIA_COLLECTED"] = place
+            assert "Delivered" not in bring_in(Path(folder), languages="zh-cn"), "it isn't the same the second time, or without the folder"
+        os.environ["KORTOPIA_COLLECTED"] = str(collected.path)
+        WEB.paths["/cards.tar.gz"] = cards(more=True, moss2=("1", "2"))
+        assert "0 new cards, 2 changed" in bring_in(Path(folder), languages="zh-cn")
+        second = call("/sets/zh-cn/MOSS1C", key=ADMIN)["cards"]
+        assert [c["id"] for c in second] == [c["id"] for c in first["cards"]] and second[0]["illustrator"] == "Test Painter", second
+        collected.remove("002")
+        collected.remove("WAT")
+        bring_in(Path(folder), languages="zh-cn")
+        assert len(call("/sets/zh-cn/MOSS1C", key=ADMIN)["cards"]) == 4, "it removed a card although the answer was no"
+        bring_in(Path(folder), languages="zh-cn", agree=True)
+        assert [c["number"] for c in call("/sets/zh-cn/MOSS1C", key=ADMIN)["cards"]] == ["001", "002", "MOSS1C"], "only what nobody has any more goes"
+        step("cards that are collected by hand, TCGdex getting their set, and one that is gone")
 
     whole = WEB.paths["/prices.json"]
     WEB.paths["/prices.json"] = whole[:len(whole) // 2]

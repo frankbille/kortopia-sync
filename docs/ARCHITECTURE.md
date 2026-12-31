@@ -5,6 +5,7 @@ One program in Python with two jobs. It only uses what comes with Python, apart 
 
 ```
 TCGdex's repository  ──> import (Mac) ──> sets, cards with references ──┐
+A folder of cards    ──> import (Mac) ──> cards collected by hand ──────┤
 5 picture sources    ──> import (Mac) ──> pictures ─────────────────────┼──> Kortopia server
 the app's cardtool   ──> import (Mac) ──> fingerprints of the pictures ─┤
 Cardmarket's file    ──> prices (Coolify) ──> prices ───────────────────┘
@@ -27,6 +28,8 @@ delivers them with the card, and the price job reads them back. So the container
 | `printings.py` | A card's versions, and which product belongs to which. **The price rules** |
 | `literals.py` | Reads the data out of TCGdex's TypeScript files, without running them |
 | `tcgdex.py` | Sets and cards from TCGdex's repository |
+| `collected.py` | Reads the folder of cards that are collected by hand, and checks all of it |
+| `joining.py` | Brings those together with TCGdex's cards and the ones on the server. **Which id a card gets** |
 | `pictures.py`, `cardcorpus.json` | Where a card's picture is, and fetching it |
 | `cardcorpus.py` | CardCorpus' bulk download: making the list of what is where in it, fetching single pictures out of it, and showing which cards have one |
 | `fingerprints.py` | Building the app's `cardtool`, and having it make the scanner's fingerprints |
@@ -41,6 +44,8 @@ TCGdex's server and the app's `Tools/tcgdex.py` make them. For English, all 21,4
 
 A version is `kind-foil-subtype-stamps`, without what is empty. `unlimited`, `blue-border` and the 30th anniversary stamp say nothing and are left out,
 and so is the foil `firework` in Legendary Collection: every reverse card there has it, and TCGdex only began to say so in 2026.
+
+Cards that are [collected by hand](#cards-that-are-collected-by-hand) get ids of the same kind.
 
 When TCGdex corrects a version's name, the import asks before the card gets the new one, as a copy in a portfolio with the old name then has no price.
 
@@ -107,7 +112,8 @@ A server without cards is a failure because it is one: somebody has to run the i
 3. **Pictures.** The newest sets first, in groups of 90 cards: fetch, keep, deliver. Then the next. A group that is delivered is done, so stopping costs little.
 4. **Fingerprints** for the scanner, in groups of 2,000 cards: make, deliver. See [below](#fingerprints).
 
-Pictures come from the same three places as in the app, from a fourth for Japanese and Chinese, and from a fifth for 30 single cards. The most trusted first:
+Pictures come from the same three places as in the app, from a fourth for Japanese and Chinese, and from a fifth for 30 single cards. The most trusted first.
+Those from the folder of collected cards come [before or after them](#cards-that-are-collected-by-hand), by their size.
 
 | Source | What | Pace |
 |---|---|---|
@@ -125,6 +131,43 @@ Pictures come from the same three places as in the app, from a fourth for Japane
 - If TCGdex's list has less than 90 percent as many pictures as last time, no pictures are changed: the less trusted sources would take over. What we got from TCGdex once stays the first choice, also when the list forgets it.
 - When a new large picture comes without a small one and the server was given an old small one, we make the small one and send it too. The server only makes one if it never got any.
 - A picture is never removed from the server, also when its source no longer has it.
+
+### Cards that are collected by hand
+
+`KORTOPIA_COLLECTED` is a folder that one person fills, for sets that TCGdex doesn't have (#23). README.md says what is in it. It is only read, and nobody has checked it: a file that isn't as it should be is named, and the rest goes on.
+A symbolic link, a picture outside the folder and a PNG that isn't whole are refused.
+
+**Ids** are made the way TCGdex makes them:
+
+| In the folder | The id | Shown as |
+|---|---|---|
+| Set `MOSS1C`, card `007` | `zh-cn/MOSS1C-007` | `007/064` |
+| Letters for a number, such as energies in a deck: `WAT` | `zh-cn/MOSS1C-WAT` | `#WAT` |
+| Promos: `SMP`, `SSP`, `SVP`, `MP`, `30thP` | `zh-cn/SV-P-007`: what the cards print, and TCGdex's ids of those sets in the other Asian languages | `#007`, and the scanner reads `007/SV-P` |
+| No printed number: `NaN4` | `zh-cn/SV-P-no-` and the first 10 characters of the picture's SHA-256 | `#SV-P` |
+| Only letters printed, on several cards: `FIR-3` | `zh-cn/SV-P-FIR-` and the same | `#FIR` |
+
+The number in `NaN4` or `FIR-3` only counts, and moves when a card is added before it. So it is never in an id. Such a card is known again by its picture, or by the number it had last time if its name is the same and somebody says yes.
+
+**What the server remembers.** A card from the folder has `collected` in its `extra`, which the server keeps and doesn't send to phones: its number in the folder, the picture's checksum and width, TCGdex's id if TCGdex has it too, and what the folder filled in.
+It is the only record. So nothing depends on a file on one Mac, and an import without the folder knows which cards to leave alone.
+
+**Together with TCGdex:**
+
+- An id that is on the server is never given up. If TCGdex writes `1` where we have `001`, ours stays.
+- A set with the same code, and at least half of the names the same where both have a number, is one set. TCGdex's data is used, and the folder fills in rarity, versions, the English name and `printed` where TCGdex has none. In `collected-sets.json`, a person has the last word about the set.
+- **Nobody guesses.** The same code with other cards, or another code with the same cards (3 or more, and more than half): what the server has stays, what is new doesn't come, and the run fails and says why.
+  The same number with another name: what the server has stays, a new one is TCGdex's, and the run says so.
+- TCGdex lists many Chinese sets without cards. Their size, date and series are used if the name is the same too: it has one under another set's id, and one with another set's name.
+- **What can't be done by itself:** TCGdex calls promos without a number `no1`, `n` and whatever else somebody thought of. If its set has one with the same name as one of ours, nobody can say if it is the same card. Ours stays, theirs is left out, and the run says so.
+
+**Removals.** A card that came from the folder and isn't there any more gets a question of its own. The rules are the same as for TCGdex, where a tenth is counted of the cards from the folder.
+If the folder is missing or can't be read, or the setting isn't there, nothing is removed or changed. If a single file couldn't be read, nobody is asked either: the card may be in that one.
+
+**Pictures.** The wider one wins: TCGdex's are 600 pixels, those from the bulk download as wide as its list says, and the folder's as wide as they are. They are made into JPEG as all others, with white where they are transparent, so the fingerprints are made in the same way.
+A picture on the server that came from the folder gives way to a wider one from anywhere. One that nobody knows the origin of only gives way to one from the folder that is wider than TCGdex's.
+
+**Not known**: `versions`. The folder says nothing, so we say nothing: a copy then has no version. If TCGdex gets the card, its versions come with it, and nothing has to be taken back.
 
 ### CardCorpus
 
@@ -195,8 +238,8 @@ Without Apple's command line tools, or on Linux, the import says that the finger
 
 - **TCG Pocket** (a game) and **jumbo** cards, as in the app. Two cards only have a price as jumbo, so they have none here (`mep-Museum`, `svp-500`).
 - **829 cards in simplified Chinese.** They are Taiwanese sets that TCGdex lists a second time, in traditional characters. Mainland China has other sets. 48 cards are left.
-- **`printed`**, what the number on the card reads as, is only made for English. The rules for the other languages aren't known yet.
-- **English names of Asian cards.** TCGdex has none.
+- **`printed`**, what the number on the card reads as, is only made for English, and for collected cards whose set has a size in `collected-sets.json`. The app works it out for the others.
+- **English names of Asian cards.** TCGdex has none. Collected cards have those from the folder, as `names.en`. One that doesn't fit the card's own name is corrected if the card says how (it prints `GX` and the name ends in `V`), and otherwise left out.
 
 ## Testing
 

@@ -2,7 +2,8 @@
 
   prices    The daily job. Fetches Cardmarket's price file, keeps it, and delivers what the cards cost
   health    Fails when no new prices have been delivered for some days
-  import    Sets, cards, pictures and the scanner's fingerprints. Run it on a Mac, when a new set is out
+  import    Sets, cards, pictures and the scanner's fingerprints. Run it on a Mac, when a new set is out,
+            or when there are new cards in the folder of those you collect by hand
   cardcorpus  Which cards have a picture from CardCorpus, and making the list that the import takes them from
 
 `kortopia-sync <one of them> --help` says more. README.md has the settings.
