@@ -139,8 +139,8 @@ class Pictures:
             pass
         raise Problem("TCGdex's list of its pictures can't be read. No pictures were changed")
 
-    def candidates(self, card: str, set_: str, series: str, index: dict, by_hand: tuple = ("", 0)) -> list:
-        """Where a card's picture can be, best first. `by_hand` is the one in the folder of collected cards, and its width: the larger one wins."""
+    def candidates(self, card: str, set_: str, series: str, index: dict) -> list:
+        """Where a card's picture can be, best first."""
         language, set_id = set_.split("/")
         number, own_id = card[len(set_) + 1:], card.split("/")[1]
         found = []
@@ -159,11 +159,15 @@ class Pictures:
             found.append(Candidate(cardcorpus.NAME, checksum, None))
         if set_ == SCRYDEX_SET and number in SCRYDEX:
             found.append(Candidate("scrydex", f"/pokemon/me55c-{SCRYDEX[number]}/large", None))
+        return found
+
+    def with_the_collected(self, found: list, card: str, by_hand: tuple) -> list:
+        """`by_hand` is the picture in the folder of collected cards, and its width: the larger one wins."""
         picture, its_width = by_hand
         if picture in self.sites[FOLDER].paths or picture and self._path(FOLDER, picture).exists():
-            widths = {"tcgdex": TCGDEX_WIDTH, cardcorpus.NAME: width}
+            widths = {"tcgdex": TCGDEX_WIDTH, cardcorpus.NAME: self.bulk.cards.get(card, (0, ""))[0] if self.bulk else 0}
             place = next((n for n, c in enumerate(found) if c.source in widths and widths[c.source] < its_width), len(found))
-            found.insert(place, Candidate(FOLDER, picture, None))
+            found = [*found[:place], Candidate(FOLDER, picture, None), *found[place:]]
         return found
 
     def is_makeshift(self, card: str, set_: str, series: str, there: Optional[str], look: bool) -> bool:
@@ -196,9 +200,10 @@ class Pictures:
         """
         return card in WRONG_AT_TCGDEX or self._is_from_bulk(card, there) or self._is_from_folder(there)
 
-    def yields_to_folder(self, card: str, there: str, width: int, found: list) -> bool:
-        """Whether a picture from the folder of collected cards may take the place of the server's. Not if nobody knows where that is from, and it may be larger."""
-        return self._is_from_folder(there) or self._is_from_bulk(card, there) or width > TCGDEX_WIDTH or all(c.source == FOLDER for c in found)
+    def yields_to_folder(self, card: str, there: str, width: int, asked_for: bool) -> bool:
+        """Whether a picture from the folder of collected cards may take the place of the server's. Not if nobody knows where that is from, as it may be larger,
+        unless it was `asked_for`: the folder with pictures.json may be lost."""
+        return self._is_from_folder(there) or self._is_from_bulk(card, there) or width > TCGDEX_WIDTH or asked_for
 
     def _set_aside(self, place: str, checksum: str) -> None:
         """Only the checksum of a wrong picture of TCGdex's is kept. The picture itself would be used on the day when TCGdex has the right one."""

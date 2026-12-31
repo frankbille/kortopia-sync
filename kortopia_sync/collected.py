@@ -84,16 +84,17 @@ def read(path: Path, languages: list) -> Optional[Folder]:
         for name, (card, faults) in zip(files, pool.map(lambda name: _read_card(path, name), files)):
             problems += [f"{name}: {fault}" for fault in faults]
             if card:
-                found[card["set_id"], card["card_number"]].append((name, card))
+                found[card["set_id"], key(card["card_number"])].append((name, card))
     unknown_rarities, set_names, several = collections.Counter(), collections.defaultdict(collections.Counter), []
     cards, wrong_names = [], []
-    for (code, label), those in found.items():
+    for (code, _), those in found.items():
         entry = about["sets"].get(code, {})
         language = entry.get("language", about["language"])
         if language not in languages:
             continue
         id_ = f"{language}/{PROMOS.get(code, code) if language in tcgdex.ASIAN else code}"
         card = those[0][1]
+        label = card["card_number"]
         set_names[id_][card["set_name"].strip()] += len(those)
         sets.setdefault(id_, {"name": "", "count": 0, "by hand": about["sets"].get(code)})
         sets[id_]["count"] = max(sets[id_]["count"], card["set_card_number_count"])
@@ -238,6 +239,11 @@ def _width(data: bytes) -> int:
             if kind == b"IEND" and 0 < width <= 10_000:
                 return width
     raise Problem("it isn't a whole PNG")
+
+
+def key(number: str) -> str:
+    """The same for 1, 01 and 001."""
+    return str(int(number)) if number.isdigit() else number
 
 
 def _printed(label: str, code: str, about: dict) -> Optional[str]:

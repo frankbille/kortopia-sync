@@ -150,22 +150,26 @@ A symbolic link, a picture outside the folder and a PNG that isn't whole are ref
 The number in `NaN4` or `FIR-3` only counts, and moves when a card is added before it. So it is never in an id. Such a card is known again by its picture, or by the number it had last time if its name is the same and somebody says yes.
 
 **What the server remembers.** A card from the folder has `collected` in its `extra`, which the server keeps and doesn't send to phones: its number in the folder, the picture's checksum and width, TCGdex's id if TCGdex has it too, and what the folder filled in.
-It is the only record. So nothing depends on a file on one Mac, and an import without the folder knows which cards to leave alone.
+A card that only TCGdex has, in a set that has another code there, has TCGdex's id as `tcgdex` in `extra`. This is the only record. So nothing depends on a file on one Mac, and an import without the folder knows which cards to leave alone.
 
 **Together with TCGdex:**
 
-- An id that is on the server is never given up. If TCGdex writes `1` where we have `001`, ours stays.
+- An id that is on the server is never given up, and never comes to stand for another card. If TCGdex or the folder writes `1` where we have `001`, ours stays.
+  This holds the other way too: if TCGdex's set was on the server first, under another code than the folder's, the cards from the folder come under TCGdex's.
 - A set with the same code, and at least half of the names the same where both have a number, is one set. TCGdex's data is used, and the folder fills in rarity, versions, the English name and `printed` where TCGdex has none. In `collected-sets.json`, a person has the last word about the set.
 - **Nobody guesses.** The same code with other cards, or another code with the same cards (3 or more, and more than half): what the server has stays, what is new doesn't come, and the run fails and says why.
-  The same number with another name: what the server has stays, a new one is TCGdex's, and the run says so.
+  The same number with another name: what the server has stays, a new one is TCGdex's, and the run says so. Such a card gets no picture from TCGdex, as it could be the other card's.
+- What the server has from TCGdex isn't the folder's to change. If TCGdex loses a card, and the folder has another one with that number, the folder's is left out and the usual question is asked.
+- A card whose file can't be read at TCGdex today stays as it is, also when it is called something else there.
 - TCGdex lists many Chinese sets without cards. Their size, date and series are used if the name is the same too: it has one under another set's id, and one with another set's name.
 - **What can't be done by itself:** TCGdex calls promos without a number `no1`, `n` and whatever else somebody thought of. If its set has one with the same name as one of ours, nobody can say if it is the same card. Ours stays, theirs is left out, and the run says so.
 
 **Removals.** A card that came from the folder and isn't there any more gets a question of its own. The rules are the same as for TCGdex, where a tenth is counted of the cards from the folder.
 If the folder is missing or can't be read, or the setting isn't there, nothing is removed or changed. If a single file couldn't be read, nobody is asked either: the card may be in that one.
+A card isn't offered for removal if TCGdex has another one with its number: that one would get its id the next time. The server doesn't remember the name of a removed card, so nothing else guards an id after a yes.
 
 **Pictures.** The wider one wins: TCGdex's are 600 pixels, those from the bulk download as wide as its list says, and the folder's as wide as they are. They are made into JPEG as all others, with white where they are transparent, so the fingerprints are made in the same way.
-A picture on the server that came from the folder gives way to a wider one from anywhere. One that nobody knows the origin of only gives way to one from the folder that is wider than TCGdex's.
+A picture on the server that came from the folder gives way to a wider one from anywhere. One that nobody knows the origin of, as when `pictures.json` was lost, only gives way to one from the folder that is wider than TCGdex's, or with `--again` if nobody else has one.
 
 **Not known**: `versions`. The folder says nothing, so we say nothing: a copy then has no version. If TCGdex gets the card, its versions come with it, and nothing has to be taken back.
 

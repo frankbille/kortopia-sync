@@ -142,7 +142,7 @@ And there is one file for all, `collected-sets.json`, with what the others don't
    | `tcgdex` | TCGdex's code for the set, if it has it under another one. The ids stay as they are |
    | `same` | Numbers of cards that have another name at TCGdex and are the same cards, such as `["007"]` |
 
-   What TCGdex says about a set is used for what you leave out. If that is wrong, and you don't know better, write `null`.
+   What TCGdex says about a set is used for what you leave out, and else what the server has already. If that is wrong, and you don't know better, write `null`.
 3. Run `./kortopia-sync import --dry-run`. It says for each set how many cards there are, which numbers are missing, and what would be added or changed. Then run the import.
 
 - **When both have a card**, it is there once, with TCGdex's data and what only the folder knows. The larger picture is used. When TCGdex gets a set later, the cards keep their ids.

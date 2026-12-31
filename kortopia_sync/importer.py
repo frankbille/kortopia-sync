@@ -102,7 +102,8 @@ class Import:
             except Problem as e:
                 self.problems.append(f"Collected cards: {e}")
         now = lambda lines: {id_: comparable(line) for id_, line in lines.items() if not line.get("removed")}
-        self.joined = joined = joining.merge(self.catalog, self.by_hand, now(self.there), now(self.there_sets), self._agree)
+        self.joined = joined = joining.merge(self.catalog, self.by_hand, now(self.there), now(self.there_sets), self._agree,
+                                             frozenset(id_ for id_, line in self.there.items() if line.get("removed")))
         self.catalog = joined.catalog
         before = [id_ for id_, line in self.there.items() if joining.is_collected(line)]
         if self.by_hand:
@@ -110,7 +111,7 @@ class Import:
             self.say(f"The folder has {len(self.by_hand.cards):,} collected cards in {len(sets):,} sets.")
             if (lacking := {s: text for s, (_, text) in sets.items() if text}) and not self.options.dry_run:
                 self.say(f"  {len(lacking):,} of the sets aren't complete. --dry-run says what they lack.")
-            for note in [*self.by_hand.notes, *joined.notes]:
+            for note in self.by_hand.notes:
                 self.say(f"  {note}.")
             if self.by_hand.problems:
                 self.problems.append(f"Collected cards: {len(self.by_hand.problems):,} files or pictures weren't used: "
@@ -118,6 +119,8 @@ class Import:
         elif before:
             why = "that folder can't be used now" if place else "KORTOPIA_COLLECTED doesn't say where that is"
             self.say(f"{len(before):,} cards on the server came from a folder of collected cards. As {why}, they stay.")
+        for note in joined.notes:
+            self.say(f"  {note}.")
         self.problems += [f"Collected cards: {problem}" for problem in joined.problems]
 
     def _sets_by_hand(self) -> dict:
@@ -276,11 +279,14 @@ class Import:
             id_, language = card["id"], card["id"].split("/")[0]
             if id_ not in on_server and not self.options.dry_run:
                 continue
-            series, has, by_hand = self.catalog.series[card["set"]], there.get(id_, {}), self.joined.pictures.get(id_, ("", 0))
-            their, their_set = self.joined.theirs.get(id_, (id_, card["set"]))
-            found = pictures.candidates(their, their_set, series, index, by_hand)
+            has, by_hand = there.get(id_, {}), self.joined.pictures.get(id_, ("", 0))
+            at_tcgdex = self.joined.theirs.get(id_, (id_, card["set"]))
+            their, their_set = at_tcgdex or (id_, card["set"])
+            series = self.catalog.series.get(their_set) or self.catalog.series[card["set"]]
+            # An id that only we have may be another card's there.
+            found = pictures.with_the_collected(pictures.candidates(their, their_set, series, index) if at_tcgdex else [], their, by_hand)
             makeshift = pictures.is_makeshift(their, their_set, series, has.get("large"), not self.options.dry_run)
-            if "large" in has and not pictures.yields_to_folder(their, has["large"], by_hand[1], found):
+            if "large" in has and not pictures.yields_to_folder(their, has["large"], by_hand[1], self.options.again and all(c.source == FOLDER for c in found)):
                 found = [c for c in found if c.source != FOLDER]
             if "large" in has and not (makeshift and pictures.yields_to_bulk(their, has["large"])):
                 # Whatever TCGdex says today, and also if it is away: this never takes the place of something better.

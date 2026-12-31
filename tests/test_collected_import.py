@@ -260,6 +260,152 @@ class Joining(FolderImport):
         self.assertEqual((self.server.cards[MOSS + "-003"]["name"], self.removed()), ("石子", []))
 
 
+    def without_the_folder(self):
+        return mock.patch.dict(os.environ, {"KORTOPIA_COLLECTED": ""})
+
+    def as_another_code(self, numbers):
+        """MOSS1C is TCGdex's moss9, which has more cards."""
+        self.collected.about(MOSS1C={"tcgdex": "moss9"})
+        self.tcgdex(theirs("moss9", numbers, illustrator="Test Painter"))
+        self.assertEqual(self.cards(answer=True), [])
+        self.assertEqual((self.asked, self.removed()), ([], []))
+
+    def broken(self, code, *numbers, of=NUMBERS):
+        """TCGdex can't be read about these."""
+        set_ = theirs(code, of, illustrator="Test Painter")
+        for n in numbers:
+            set_["cards"][n] = "const card: Card = {name: makeName()}\nexport default card\n"
+        self.tcgdex(set_)
+
+    def assert_all_as_it_was(self, answer=True, problems=1):
+        before = dict(self.server.cards), dict(self.server.sets)
+        self.forget()
+        found = self.cards(answer=answer)
+        self.assertEqual((len(found), self.asked, self.posts()), (problems, [], []), found)
+        self.assertEqual((self.server.cards, self.server.sets), before)
+
+    def test_another_code_without_the_folder(self):
+        """Also for cards that only TCGdex has, and when nobody has written it in the folder any more."""
+        self.as_another_code((*NUMBERS, "004"))
+        self.assertEqual(self.ids(), [f"{MOSS}-{n}" for n in (*NUMBERS, "004")])
+        with self.without_the_folder():
+            self.assert_all_as_it_was(problems=0)
+        self.collected.about()
+        self.assert_all_as_it_was(problems=0)
+
+    def test_broken_in_a_set_with_another_code(self):
+        self.as_another_code((*NUMBERS, "004"))
+        self.broken("moss9", "004", of=(*NUMBERS, "004"))
+        self.assert_all_as_it_was()
+        self.assertEqual(len(self.cards("--set", MOSS, "--allow-removals", "5")), 1)
+        self.assertEqual(self.removed(), [])
+
+    def test_all_of_a_set_is_broken(self):
+        self.tcgdex(theirs(illustrator="Test Painter"))
+        self.assertEqual(self.cards(), [])
+        self.broken("MOSS1C", *NUMBERS)
+        self.assert_all_as_it_was()
+        with self.without_the_folder():
+            self.assert_all_as_it_was()
+
+    def test_a_broken_file_moves_nothing(self):
+        numbers = ("1", "2", "3")
+        self.tcgdex(theirs(numbers=numbers, illustrator="Test Painter"))
+        self.assertEqual(self.cards(), [])
+        self.broken("MOSS1C", "1", of=numbers)
+        self.assert_all_as_it_was()
+
+    def test_two_sets_at_tcgdex_are_ours(self):
+        self.as_another_code((*NUMBERS, "004"))
+        self.tcgdex(theirs("moss9", (*NUMBERS, "004"), illustrator="Test Painter"), theirs(numbers=(*NUMBERS, "004"), names={"004": "石子"}))
+        self.assert_all_as_it_was()
+
+    def test_the_folder_writes_a_number_otherwise(self):
+        for joined in (False, True):
+            with self.subTest(joined=joined):
+                if joined:
+                    self.tcgdex(theirs())
+                    self.assertEqual(self.cards(), [])
+                self.collected.remove("001" if not joined else "1")
+                self.collected.card("1" if not joined else "01")
+                self.assertEqual(self.cards(answer=True), [])
+                self.assertEqual((self.ids(), self.asked), ([f"{MOSS}-{n}" for n in NUMBERS], []))
+
+    def test_another_name_in_the_folder(self):
+        self.collected.card("001", name="石子")
+        self.assertEqual(self.cards(), [])
+        self.assertIn("another name in the folder than before", self.output())
+        self.assertEqual(self.server.cards[MOSS + "-001"]["name"], "石子")
+
+    def test_an_id_that_tcgdex_would_take_is_not_offered(self):
+        self.tcgdex(theirs(names={"003": "石子"}))
+        self.assertEqual(self.cards(), [])
+        self.collected.remove("003")
+        self.assert_all_as_it_was(problems=0)
+
+
+class TCGdexFirst(FolderImport):
+    """The folder gets a set that TCGdex already has."""
+
+    def first(self, *args, **fields):
+        self.tcgdex(theirs(*args, **fields))
+        with mock.patch.dict(os.environ, {"KORTOPIA_COLLECTED": ""}):
+            self.assertEqual(self.cards(), [])
+        self.before = dict(self.server.cards)
+
+    def test_the_same_cards(self):
+        self.first(numbers=("1", "2", "3"))
+        self.fill()
+        self.collected.card("004")
+        self.assertEqual(self.cards(answer=True), [])
+        self.assertEqual((self.ids(), self.asked), ([MOSS + n for n in ("-004", "-1", "-2", "-3")], []))
+        self.assertEqual(self.server.cards[MOSS + "-1"]["names"], {"en": "Pebblit"})
+        self.assert_nothing_to_do()
+
+    def test_a_card_with_another_name_that_tcgdex_loses(self):
+        self.first(names={"003": "石子"})
+        self.fill()
+        self.assertEqual(self.cards(), [])
+        self.assertEqual(self.server.cards[MOSS + "-003"]["name"], "石子")
+        self.tcgdex(theirs(numbers=NUMBERS[:2]))
+        problems = " ".join(self.cards(answer=False))
+        self.assertIn("are others in the folder than on the server", problems)
+        self.assertEqual((len(self.asked), self.server.cards[MOSS + "-003"]["name"]), (1, "石子"))
+
+    def test_a_set_with_other_cards_that_tcgdex_loses(self):
+        self.first(names={n: f"石子{n}" for n in NUMBERS}, set_name="石子")
+        self.fill()
+        self.collected.card("004")
+        self.assertIn("The one from the folder was left out", " ".join(self.cards()))
+        self.tcgdex()
+        self.cards(answer=False)
+        self.assertEqual((len(self.asked), self.server.cards, self.server.sets[MOSS]["name"]), (1, self.before, "石子"))
+
+    def test_a_broken_file(self):
+        self.first(illustrator="Test Painter")
+        self.collected.card("001", name="石子")
+        self.collected.card("002")
+        set_ = theirs()
+        set_["cards"].update({n: "const card: Card = {name: makeName()}\nexport default card\n" for n in ("001", "002")})
+        self.tcgdex(set_)
+        self.assertEqual(len(self.cards(answer=True)), 1)
+        self.assertEqual((self.asked, {i: self.server.cards[i] for i in self.ids()[:2]}), ([], {i: self.before[i] for i in self.ids()[:2]}))
+
+    def test_another_code(self):
+        """The ids on the server are TCGdex's then, and stay."""
+        self.first("moss9")
+        self.fill()
+        self.collected.card("004")
+        self.assertIn('write "tcgdex": "moss9"', " ".join(self.cards()))
+        self.collected.about(MOSS1C={"tcgdex": "moss9"})
+        self.assertEqual(self.cards(answer=True), [])
+        self.assertEqual((self.asked, self.ids("zh-cn/moss9"), self.ids()), ([], [f"zh-cn/moss9-{n}" for n in (*NUMBERS, "004")], []))
+        self.assertEqual(self.server.cards["zh-cn/moss9-001"]["names"], {"en": "Pebblit"})
+        self.assert_nothing_to_do()
+        with mock.patch.dict(os.environ, {"KORTOPIA_COLLECTED": ""}):
+            self.assert_nothing_to_do()
+
+
 class Sets(FolderImport):
     def test_one_set_under_two_codes(self):
         self.fill()
@@ -275,7 +421,7 @@ class Sets(FolderImport):
 
     def test_a_set_that_tcgdex_lists_without_cards(self):
         self.fill()
-        for set_name, expected in (("苔石洞", ("2030-03-03", "苔", 50)), ("石子", (None, None, None))):
+        for set_name, expected in (("石子", (None, None, None)), ("苔石洞", ("2030-03-03", "苔", 50)), ("石子", ("2030-03-03", "苔", 50))):
             with self.subTest(set_name):
                 self.tcgdex(theirs(numbers=(), set_name=set_name))
                 self.assertEqual(self.cards(answer=True), [])
@@ -330,6 +476,34 @@ class Numberless(FolderImport):
         self.assertEqual((self.ids(), self.removed()), (sorted([MOSS + "-001", self.id]), []))
 
 
+    def test_a_number_is_found_later(self):
+        self.collected.remove("NaN3")
+        self.collected.card("054", name="露珠鸟", shade=1)
+        self.assertEqual(self.cards(answer=True), [])
+        self.assertEqual((self.asked, self.ids(), self.server.cards[self.id]["number"]), ([], sorted([MOSS + "-001", self.id]), "054"))
+        self.assert_nothing_to_do()
+
+    def test_only_letters(self):
+        self.collected.card("FIR", name="火", shade=5)
+        self.collected.card("FIR-1", name="火", shade=6)
+        self.imported()
+        before = dict(self.server.cards)
+        self.collected.card("FIR", name="石", shade=7, picture=png(300, 7)[:-20])
+        self.assertEqual(len(self.cards(answer=True)), 2)  # the picture, and that the card is left out
+        self.assertEqual((self.server.cards, self.asked), (before, []))
+
+    def test_only_letters_under_an_id_that_was_removed(self):
+        self.collected.card("FIR", name="火", shade=5)
+        self.imported()
+        self.collected.remove("FIR")
+        self.assertEqual(self.cards(answer=True), [])
+        self.assertEqual(self.removed(), [MOSS + "-FIR"])
+        self.collected.card("FIR", name="石", shade=7)
+        self.collected.card("FIR-1", name="火", shade=6)
+        self.assertEqual(self.cards(), [])
+        self.assertEqual((len(self.ids()), self.removed()), (4, [MOSS + "-FIR"]))
+
+
 class Picturing(FolderImport):
     def setUp(self):
         super().setUp()
@@ -348,6 +522,9 @@ class Picturing(FolderImport):
         for n in numbers if has else ():
             for size in ("high", "low"):
                 self.web.paths[f"/tcgdex/zh-cn/koke/MOSS1C/{n}/{size}.webp"] = webp(size)
+
+    def go_all(self):
+        self.assertEqual(self.run_import(languages=("zh-cn",)), [])
 
     def go(self):
         self.assertEqual(self.run_import(languages=("zh-cn",)), [])
@@ -375,6 +552,33 @@ class Picturing(FolderImport):
         self.collected.card("001", width=868)
         self.listed("001")
         self.assertEqual(self.go(), self.own())
+
+    def test_the_picture_of_another_card(self):
+        """The same id at TCGdex can be another card. Then its picture isn't ours."""
+        self.collected.card("001", width=300)
+        self.collected.card("002")
+        self.go()
+        self.listed("001")
+        for names in ({"001": "石子", "002": "石子"}, {"001": "石子"}):
+            self.tcgdex(theirs(numbers=("001", "002"), names=names))
+            self.run_import(languages=("zh-cn",))
+            self.assertEqual(self.server.images[MOSS + "-001", "large"][0], self.own())
+
+    def test_a_better_one_from_another_mac_stays(self):
+        self.collected.card("002")
+        self.go_all()
+        better = b"\xff\xd8\xff from another Mac"
+        self.server.images[MOSS + "-002", "large"] = (better, True)
+        self.go_all()
+        self.assertEqual(self.server.images[MOSS + "-002", "large"][0], better)
+
+    def test_tcgdexs_stays_when_it_loses_the_set(self):
+        self.collected.card("001", width=300)
+        self.listed("001")
+        self.assertEqual(self.go(), webp("high"))
+        self.tcgdex()
+        self.run_import(languages=("zh-cn",), answer=False)
+        self.assertEqual(self.server.images[MOSS + "-001", "large"][0], webp("high"))
 
     def test_one_from_nobody_knows_where_stays(self):
         self.collected.card("001", width=300)
