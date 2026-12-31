@@ -56,12 +56,12 @@ Our ordinary price and PokeInvest's own ungraded price usually agree (median rat
 
 ## How far would 500 calls a month go?
 
-One call gets one card with all its grades, for `/api/prices/<card>` and the MCP tools. With a key, `/api/set-prices/<set>` returns a whole set and counts one call per 10 cards ([llms.txt](https://www.pokeinvest.io/llms.txt)), so one call can cover 10 cards; it sits under `/api/`, which robots.txt disallows except for the allowed prefixes, so it belongs to the permission question too. A free key gives 500 calls a month, about 16 a day.
+One call gets one card with all its grades, for `/api/prices/<card>` and the MCP tools. With a key, `/api/set-prices/<set>` returns every card of the set and counts one call per 10 cards ([llms.txt](https://www.pokeinvest.io/llms.txt)): you pay for the whole set, not only the cards you need. The median set has about 106 cards, so a set pass costs about 11 calls, and the endpoint sits under `/api/`, which robots.txt disallows except for three prefixes. A free key gives 500 calls a month, about 16 a day.
 
-- As single cards: 10 different graded cards can be updated every day; 50 cards about every 3 days; 200 cards about every 12 days.
-- By sets, the same 500 calls cover 5,000 cards a month: 10 and 50 cards every day, and 200 cards about every day (a pass needs 20 calls, 25 passes a month).
+- Graded cards are usually spread over many sets, so single calls count: 10 graded cards every day; 50 about every 3 days; 200 about every 12 days.
+- By sets is only better when more than about one card in ten of a set is graded: one graded card in a set of 106 costs about 11 calls against one single call.
 
-The catch: the sync does not know which cards people have as graded; that list lives in the server's portfolios. Without it the sync would fetch every card with any graded price, and PokeInvest counts 41,000 of those: one pass takes about 7 years one card at a time, at best about 8 months by sets (4,100 calls), longer because a set call returns every card of the set. A key only goes far if the server tells the sync which cards need a price.
+The catch: the sync does not know which cards people have as graded; that list lives in the server's portfolios. Without it the sync would fetch every card with any graded price, and PokeInvest counts 41,000: 41,000 calls one at a time, about 7 years. By sets a pass pays for whole sets, so a pass over all sets costs the 94,000-card catalogue: about 9,400 calls, about 19 months. A key only goes far if the server tells the sync which cards need a price.
 
 ## The other sources
 
