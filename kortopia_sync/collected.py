@@ -55,6 +55,7 @@ class Card(NamedTuple):
     english: Optional[str] = None
     picture: str = ""  # the beginning of the file's SHA-256
     width: int = 0
+    code: str = ""  # the folder's code of the set, if that isn't the one in our id
 
 
 class Folder(NamedTuple):

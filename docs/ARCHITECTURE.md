@@ -149,17 +149,19 @@ A symbolic link, a picture outside the folder and a PNG that isn't whole are ref
 
 The number in `NaN4` or `FIR-3` only counts, and moves when a card is added before it. So it is never in an id. Such a card is known again by its picture, or by the number it had last time if its name is the same and somebody says yes.
 
-**What the server remembers.** A card from the folder has `collected` in its `extra`, which the server keeps and doesn't send to phones: its number in the folder, the picture's checksum and width, TCGdex's id if TCGdex has it too, and what the folder filled in.
+**What the server remembers.** A card from the folder has `collected` in its `extra`, which the server keeps and doesn't send to phones: its number in the folder, the picture's checksum and width, TCGdex's id if TCGdex has it too, what the folder filled in, and the folder's code for the set if ours is another one.
 A card that only TCGdex has, in a set that has another code there, has TCGdex's id as `tcgdex` in `extra`. This is the only record. So nothing depends on a file on one Mac, and an import without the folder knows which cards to leave alone.
 
 **Together with TCGdex:**
 
 - An id that is on the server is never given up, and never comes to stand for another card. If TCGdex or the folder writes `1` where we have `001`, ours stays.
-  This holds the other way too: if TCGdex's set was on the server first, under another code than the folder's, the cards from the folder come under TCGdex's.
+  This holds the other way too: if TCGdex's set was on the server first, under another code than the folder's, the cards from the folder come under TCGdex's, also when nobody says so any more.
+  A card of TCGdex's that would get the id of another card is left out, and the run fails and says so.
 - A set with the same code, and at least half of the names the same where both have a number, is one set. TCGdex's data is used, and the folder fills in rarity, versions, the English name and `printed` where TCGdex has none. In `collected-sets.json`, a person has the last word about the set.
 - **Nobody guesses.** The same code with other cards, or another code with the same cards (3 or more, and more than half): what the server has stays, what is new doesn't come, and the run fails and says why.
   The same number with another name: what the server has stays, a new one is TCGdex's, and the run says so. Such a card gets no picture from TCGdex, as it could be the other card's.
-- What the server has from TCGdex isn't the folder's to change. If TCGdex loses a card, and the folder has another one with that number, the folder's is left out and the usual question is asked.
+- What the server has from TCGdex isn't the folder's to change. A card in the folder with the same number and another name is left out, also when TCGdex loses its card: then the usual question is asked.
+- A card that waits for an answer keeps its place among the others, so an import with the folder and one without it give the same order. After a yes, the others move up.
 - A card whose file can't be read at TCGdex today stays as it is, also when it is called something else there.
 - TCGdex lists many Chinese sets without cards. Their size, date and series are used if the name is the same too: it has one under another set's id, and one with another set's name.
 - **What can't be done by itself:** TCGdex calls promos without a number `no1`, `n` and whatever else somebody thought of. If its set has one with the same name as one of ours, nobody can say if it is the same card. Ours stays, theirs is left out, and the run says so.

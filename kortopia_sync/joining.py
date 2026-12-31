@@ -19,6 +19,7 @@ ENOUGH_ALIKE = 3  # cards with the same number and name, and more than half of t
 class Result(NamedTuple):
     catalog: tcgdex.Catalog
     lacking: list  # ids of cards on the server that came from the folder, which it no longer has
+    waiting: dict  # card that TCGdex no longer has, in a set with collected cards -> its place among the others
     pictures: dict  # card -> (picture, width)
     theirs: dict  # our id of a card -> TCGdex's ids of it and of its set, where they may differ, or None if TCGdex hasn't got it
     problems: list
@@ -31,7 +32,7 @@ def is_collected(line: dict) -> bool:
 
 def mark(card: Card, theirs: Optional[str] = None, filled: Optional[dict] = None) -> dict:
     """What the server keeps about a card from the folder. `theirs` is TCGdex's id if it has the card too, and `filled` what was taken from the folder all the same."""
-    value = {"as": card.label, "picture": card.picture, "width": card.width, "tcgdex": theirs, "filled": filled}
+    value = {"as": card.label, "picture": card.picture, "width": card.width, "code": card.code, "tcgdex": theirs, "filled": filled}
     return {k: v for k, v in value.items() if v}
 
 
@@ -40,7 +41,7 @@ def remembered(line: dict) -> Card:
     kept = line["extra"]["collected"]
     own = kept.get("filled", {}) if "tcgdex" in kept else line
     return Card(line["set"], kept.get("as", ""), line["name"], line["number"], own.get("rarity"), own.get("printed"), tuple(own.get("versions", ())),
-                own.get("names", {}).get("en"), kept.get("picture", ""), kept.get("width", 0))
+                own.get("names", {}).get("en"), kept.get("picture", ""), kept.get("width", 0), kept.get("code", ""))
 
 
 def _own_fields(card: Card) -> dict:
@@ -58,15 +59,14 @@ def merge(catalog: tcgdex.Catalog, folder: Optional[Folder], there: dict, there_
     return _Merge(catalog, folder, there, there_sets, agree, removed).result()
 
 
-def without(catalog: tcgdex.Catalog, cards: list, sets: list) -> tcgdex.Catalog:
-    """When cards are removed, the others in their sets move up."""
-    gone, places = set(cards), collections.Counter()
-    touched = {line["set"] for line in catalog.cards if line["id"] in gone}
-    left = []
-    for line in catalog.cards:
-        if line["id"] not in gone:
-            places[line["set"]] += 1
-            left.append({**line, "position": places[line["set"]]} if line["set"] in touched else line)
+def without(catalog: tcgdex.Catalog, waiting: dict, cards: list, sets: list) -> tcgdex.Catalog:
+    """When cards are removed, the others in their sets move up. `waiting` is as in Result."""
+    gone, places = set(cards), collections.defaultdict(list)
+    for id_, set_, place in [*((line["id"], line["set"], line.get("position", 0)) for line in catalog.cards), *((id_, *at) for id_, at in waiting.items())]:
+        if id_ in gone:
+            places[set_].append(place)
+    left = [{**line, "position": line["position"] - sum(place < line["position"] for place in places[line["set"]])} if line["set"] in places else line
+            for line in catalog.cards if line["id"] not in gone]
     return catalog._replace(cards=left, sets=[s for s in catalog.sets if s["id"] not in sets])
 
 
@@ -86,6 +86,7 @@ class _Merge:
         self.cards: dict = {}  # id -> line, of all sets that have a card from the folder
         self.set_lines: dict = {}
         self.theirs: dict = {}
+        self.waiting: dict = {}
 
     def result(self) -> Result:
         if self.folder:
@@ -107,14 +108,16 @@ class _Merge:
             if in_use.get(own, set_["id"]) != set_["id"]:
                 self.problems.append(f"TCGdex has both {set_['id']} and {in_use[own]}, and here both would be {own}. The first was left out")
             elif self._may_join(set_, own, theirs.get(set_["id"], [])):
-                if own in self.ours or own != set_["id"]:
+                if own in self.ours or own in aliases.values():  # The second also if TCGdex now has another set under a code that one was joined under.
                     self._join(set_, own, theirs.get(set_["id"], []))
                     series[own] = series[set_["id"]]
                 else:
                     sets.append(set_)
                     untouched += theirs.get(set_["id"], [])
-        self._look_for_what_tcgdex_left()
         for set_, cards in self.ours.items():
+            # The folder is no reason to change a card of TCGdex's that can't be read today.
+            for id_ in [i for i in cards if i in self.broken and i in self.there and i not in self.given and i not in self.cards]:
+                del cards[id_]
             for id_, card in cards.items():
                 if id_ in self.stays or id_ in self.broken and id_ in self.given and id_ not in self.cards:
                     self.cards[id_] = dict(self.there[id_])
@@ -139,20 +142,22 @@ class _Merge:
                 if id_ not in self.theirs:
                     away = their and (their.rsplit("-", 1)[0] not in {s["id"] for s in self.catalog.sets} or id_ in self.broken)
                     self.theirs[id_] = (their, their.rsplit("-", 1)[0]) if away else None
-        return Result(self.catalog._replace(sets=sets, cards=cards, series=series, broken=sorted(self.broken)), lacking, pictures, self.theirs, self.problems, self.notes)
+        return Result(self.catalog._replace(sets=sets, cards=cards, series=series, broken=sorted(self.broken)), lacking, self.waiting, pictures, self.theirs, self.problems, self.notes)
 
     # Ids
 
     def _under_the_code_on_the_server(self, folder: Folder) -> Folder:
         """If TCGdex's set was on the server first, and somebody has said that the folder has the same one, then it is the folder's code that isn't used."""
-        has = {line["set"] for line in self.there.values()}
+        has, has_collected = {line["set"] for line in self.there.values()}, {card.set for card in self.given.values()}
+        before = {f"{card.set.split('/')[0]}/{card.code}": card.set for card in self.given.values() if card.code}
         codes = {}
         for set_, about in folder.sets.items():
             their = f"{set_.split('/')[0]}/{(about['by hand'] or {}).get('tcgdex', '')}"
-            if their in has and set_ not in has and their not in folder.sets:
-                codes[set_] = their
-        return folder._replace(sets={codes.get(set_, set_): about for set_, about in folder.sets.items()},
-                               cards=[card._replace(set=codes.get(card.set, card.set)) for card in folder.cards])
+            use = before.get(set_) or (their if their in has and set_ not in has_collected else set_)
+            if use != set_ and use not in folder.sets:
+                codes[set_] = use
+        return folder._replace(sets={codes.get(set_, set_): about for set_, about in folder.sets.items()}, cards=[
+            card._replace(set=codes[card.set], code=card.set.split("/")[1]) if card.set in codes else card for card in folder.cards])
 
     def _give_ids(self, set_: str, cards: list) -> None:
         """An id that a card once got is kept, whatever the folder or TCGdex calls it today."""
@@ -161,7 +166,16 @@ class _Merge:
         letters = {m[1] for label in [c.label for c in [*cards, *before.values()]] if (m := UNNUMBERED.fullmatch(label))}
         is_loose = lambda card: bool(UNNUMBERED.fullmatch(card.label)) or card.label in letters
         numbered = {key(card.label): id_ for id_, card in before.items() if not is_loose(card)}
-        theirs = {key(id_[len(set_) + 1:]): id_ for id_, line in self.there.items() if line["set"] == set_ and id_ not in before}
+        theirs = {key(id_.rsplit("-", 1)[1]): id_ for id_, line in self.there.items() if line["set"] == set_ and id_ not in before}
+        is_theirs = lambda card, id_: same_name(self.there[id_]["name"], card.name) or card.label in self._same(set_)
+        both = [(card, theirs[key(card.label)]) for card in cards if not is_loose(card) and key(card.label) in theirs and key(card.label) not in numbered]
+        others = [id_ for card, id_ in both if not is_theirs(card, id_)]
+        if len(others) * 2 > len(both) and not before:
+            self.problems.append(f"The server has a set {set_} from TCGdex with other cards than the folder. The one from the folder was left out")
+            return
+        if others:
+            self.notes.append(f"{len(others)} cards of {set_} have another name in the folder than on the server, which has TCGdex's. The server's stay. If they are the same "
+                              f"cards, write their numbers as \"same\" for the set in {SETS}: {collected.some(others)}")
         known = {card.picture: id_ for id_, card in before.items() if is_loose(card) and card.picture}
         still_loose, renamed = {card.picture for card in cards if is_loose(card)}, []
         for card in cards:
@@ -170,7 +184,9 @@ class _Merge:
             id_ = numbered.get(key(card.label))
             if id_ and not same_name(before[id_].name, card.name) and "tcgdex" not in self.there[id_]["extra"]["collected"]:
                 renamed.append(id_)
-            if id_ is None and (their := theirs.get(key(card.label))) and (same_name(self.there[their]["name"], card.name) or card.label in self._same(set_)):
+            if id_ is None and (their := theirs.get(key(card.label))):
+                if not is_theirs(card, their):
+                    continue
                 id_ = their
             if id_ is None and card.picture not in still_loose:  # It had no number before, and somebody has found out which it is.
                 id_ = known.get(card.picture)
@@ -241,19 +257,6 @@ class _Merge:
 
     # The same set or card twice
 
-    def _look_for_what_tcgdex_left(self) -> None:
-        """What the server has from TCGdex isn't the folder's to change, unless it is the same card. If TCGdex hasn't got it any more, that is a question of its own."""
-        for set_ in list(self.ours):
-            free = {id_: card for id_, card in self.ours[set_].items() if id_ in self.there and id_ not in self.given and id_ not in self.cards}
-            others = [id_ for id_, card in free.items() if not same_name(self.there[id_]["name"], card.name) or id_ in self.broken]
-            for id_ in others:
-                del self.ours[set_][id_]
-            if len(others) * 2 > len(free) and not self.ours[set_].keys() & self.given.keys():
-                self._leave_out(set_)
-            others = [id_ for id_ in others if id_ not in self.broken]
-            if others:
-                self.problems.append(f"{len(others)} cards of {set_} are others in the folder than on the server, and were left out: {collected.some(others)}")
-
     def _look_for_twins(self) -> None:
         """Two sets in the folder that are one."""
         names = {set_: self._names(set_) for set_, cards in self.ours.items() if cards.keys() & self.fresh}
@@ -315,15 +318,24 @@ class _Merge:
         unclear = [id_ for id_, card in self.ours[own].items() if UNNUMBERED.fullmatch(card.label) and plain(card.name) in came_first and id_ not in self.given]
         for id_ in unclear:
             del self.ours[own][id_]
-        other_names, are_same = [], self._same(own)
+        other_names, taken, are_same = [], [], self._same(own)
         for line in lines:
             number = line["id"][len(set_["id"]) + 1:]
-            id_ = mine.get(key(number))
+            known = self.known.get(line["id"])
+            if known in self.ours[own]:
+                id_ = known
+            else:
+                id_ = None if known and self.there[known]["set"] == own else mine.get(key(number))
             if not number.isdigit() and plain(line["name"]) in without_number and (line["id"] not in self.there or line["id"] in self.given):
                 unclear.append(line["id"])
                 continue
+            to = id_ or known or f"{own}-{number}"
+            if to in self.there and self.called.get(to, line["id"]) != line["id"] and not same_name(self.there[to]["name"], line["name"]):
+                taken.append(to)
+                self.cards[to] = dict(self.there[to])
+                continue
             if id_ is None:
-                self._use(self.known.get(line["id"], f"{own}-{number}"), own, line)
+                self._use(to, own, line)
                 continue
             card = self.ours[own][id_]
             if not same_name(card.name, line["name"]) and card.label not in are_same:
@@ -345,6 +357,8 @@ class _Merge:
             self._use(id_, own, {**line, **filled, "number": card.number, "extra": {**line.get("extra", {}), "collected": mark(card, line["id"], filled)}})
             self.stays.discard(id_)
         self.set_lines[own] = self._set_line(own, set_)
+        if taken:
+            self.problems.append(f"{len(taken)} cards of TCGdex's set {set_['id']} would get the ids of other cards that are on the server, and were left out: {collected.some(taken)}")
         if other_names:
             self.notes.append(f"{len(other_names)} cards of {own} have another name at TCGdex than in the folder. What the server has of them stays, and new ones are "
                               f"TCGdex's. If they are the same cards, write their numbers as \"same\" for the set in {SETS}: {collected.some(other_names)}")
@@ -385,9 +399,13 @@ class _Merge:
             by_set[line["set"]].append((label or id_[len(line["set"]) + 1:], id_))
         for set_, labels in by_set.items():
             labels += [(i[len(set_) + 1:], "") for i in self.broken if i.startswith(set_ + "-") and i not in self.cards]
+            # TCGdex hasn't got these any more, but they are there until somebody has said yes.
+            labels += [(id_.rsplit("-", 1)[1], id_) for id_, line in self.there.items() if line["set"] == set_ and id_ not in self.cards and id_ not in self.broken]
             for position, (_, id_) in enumerate(sorted(labels, key=lambda at: (tcgdex.order(at[0]), at[1])), 1):
-                if id_:
+                if id_ in self.cards:
                     self.cards[id_]["position"] = position
+                elif id_:
+                    self.waiting[id_] = set_, position
 
 
 def _line(id_: str, card: Card) -> dict:

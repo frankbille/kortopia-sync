@@ -164,18 +164,19 @@ class Import:
             [i for i, c in there.items() if not c.get("removed") and not _only_by_hand(c)], "at TCGdex")
         if self.options.dry_run:
             return
-        if lacking and self._may_remove(f"remove {len(lacking):,} cards and {len(empty):,} sets that came from the folder of collected cards, and aren't in it any more",
-                                        len(lacking) + len(empty), lacking, [i for i, c in there.items() if joining.is_collected(c)], "with that folder"):
-            self.catalog = joining.without(self.catalog, lacking, empty)
-            sets = [s for s in sets if s["id"] not in empty]
-            cards = [c for c in self.catalog.cards if comparable(c) != comparable(there.get(c["id"]))]
-        else:
+        if not (lacking and self._may_remove(
+                f"remove {len(lacking):,} cards and {len(empty):,} sets that came from the folder of collected cards, and aren't in it any more", len(lacking) + len(empty),
+                lacking, [i for i, c in there.items() if joining.is_collected(c)], "with that folder")):
             lacking, empty = [], []
-        if losses and not remove and poorer:
-            cards = [c for c in cards if c["id"] not in set(poorer)]
         if not remove:
             gone, gone_sets = [], []
         gone, gone_sets = gone + lacking, gone_sets + empty
+        if gone or gone_sets:
+            self.catalog = joining.without(self.catalog, self.joined.waiting, gone, empty)
+            sets = [s for s in sets if s["id"] not in empty]
+            cards = [c for c in self.catalog.cards if comparable(c) != comparable(there.get(c["id"]))]
+        if losses and not remove and poorer:
+            cards = [c for c in cards if c["id"] not in set(poorer)]
         refused: list = []
         if sets:
             refused += _what_it_takes(self.server.deliver_sets, sets)
