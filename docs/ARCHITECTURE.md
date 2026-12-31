@@ -158,7 +158,7 @@ A card that only TCGdex has, in a set that has another code there, has TCGdex's 
   This holds the other way too: if TCGdex's set was on the server first, under another code than the folder's, the cards from the folder come under TCGdex's, also when nobody says so any more.
   A card of TCGdex's that would get the id of another card is left out, and the run fails and says so.
 - A set with the same code, and at least half of the names the same where both have a number, is one set. TCGdex's data is used, and the folder fills in rarity, versions, the English name and `printed` where TCGdex has none. In `collected-sets.json`, a person has the last word about the set.
-- **Nobody guesses.** The same code with other cards, or another code with the same cards (3 or more, and more than half): what the server has stays, what is new doesn't come, and the run fails and says why.
+- **Nobody guesses.** The same code with other cards, or another code with the same cards (3 or more, and more than half): what the server has stays, what is new doesn't come, nobody is asked about removing any of it, and the run fails and says why.
   The same number with another name: what the server has stays, a new one is TCGdex's, and the run says so. Such a card gets no picture from TCGdex, as it could be the other card's.
 - What the server has from TCGdex isn't the folder's to change. A card in the folder with the same number and another name is left out, also when TCGdex loses its card: then the usual question is asked.
 - A card that waits for an answer keeps its place among the others, so an import with the folder and one without it give the same order. After a yes, the others move up.

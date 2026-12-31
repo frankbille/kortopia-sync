@@ -136,24 +136,26 @@ class _Merge:
         # What the folder no longer has, and TCGdex hasn't either.
         lacking = sorted((self.given.keys() - self.fresh - self.doubtful - self.broken) & self.stays) if self.folder else []
         for id_, line in self.cards.items():
-            if is_collected(line):
-                their = line["extra"]["collected"].get("tcgdex")
+            their = self.called.get(id_)
+            if id_ not in self.theirs and (is_collected(line) or their and their != id_):
                 # If TCGdex has the set and the two weren't joined today, it is another card there now.
-                if id_ not in self.theirs:
-                    away = their and (their.rsplit("-", 1)[0] not in {s["id"] for s in self.catalog.sets} or id_ in self.broken)
-                    self.theirs[id_] = (their, their.rsplit("-", 1)[0]) if away else None
+                away = their and (their.rsplit("-", 1)[0] not in {s["id"] for s in self.catalog.sets} or id_ in self.broken)
+                self.theirs[id_] = (their, their.rsplit("-", 1)[0]) if away else None
         return Result(self.catalog._replace(sets=sets, cards=cards, series=series, broken=sorted(self.broken)), lacking, self.waiting, pictures, self.theirs, self.problems, self.notes)
 
     # Ids
 
     def _under_the_code_on_the_server(self, folder: Folder) -> Folder:
         """If TCGdex's set was on the server first, and somebody has said that the folder has the same one, then it is the folder's code that isn't used."""
-        has, has_collected = {line["set"] for line in self.there.values()}, {card.set for card in self.given.values()}
+        has = {line["set"] for line in self.there.values()}
+        joined = {self.there[id_]["set"] for id_ in self.there if id_ in self.given or self.called.get(id_, id_) != id_}
         before = {f"{card.set.split('/')[0]}/{card.code}": card.set for card in self.given.values() if card.code}
         codes = {}
         for set_, about in folder.sets.items():
             their = f"{set_.split('/')[0]}/{(about['by hand'] or {}).get('tcgdex', '')}"
-            use = before.get(set_) or (their if their in has and set_ not in has_collected else set_)
+            # Or TCGdex has both, and the one with the folder's code is another set, which was here first.
+            theirs_first = their in has or set_ in has and their in {s["id"] for s in self.catalog.sets}
+            use = before.get(set_) or (their if theirs_first and set_ not in joined else set_)
             if use != set_ and use not in folder.sets:
                 codes[set_] = use
         return folder._replace(sets={codes.get(set_, set_): about for set_, about in folder.sets.items()}, cards=[
@@ -216,11 +218,12 @@ class _Merge:
             if card in others:
                 if same:
                     self._take(labels[card.label], card)
-            elif UNNUMBERED.fullmatch(card.label) or f"{set_}-{card.label}" in before or f"{set_}-{card.label}" in self.removed:
+            elif UNNUMBERED.fullmatch(card.label) or (plain_id := f"{set_}-{card.label}") in {*before, *self.removed} or (
+                    plain_id in self.there and not is_theirs(card, plain_id)):
                 printed = card.number if card.number != set_.split("/")[1] else "no"
                 self._take(f"{set_}-{printed}-{card.picture[:10]}", card)
             else:
-                self._take(f"{set_}-{card.label}", card)
+                self._take(plain_id, card)
 
     def _take(self, id_: str, card: Card) -> None:
         if id_ in self.fresh:
@@ -305,8 +308,9 @@ class _Merge:
         self.stays |= self.ours[own].keys() & self.given.keys()
         if own in self.there_sets:
             self.set_lines[own] = dict(self.there_sets[own])
+        # Nobody is asked about removing cards of a set that isn't clear.
+        self.cards.update((id_, dict(line)) for id_, line in self.there.items() if id_ in came_first or line["set"] == own and id_ not in self.given)
         if came_first:
-            self.cards.update((id_, dict(self.there[id_])) for id_ in came_first)
             self.set_lines.setdefault(set_["id"], dict(self.there_sets.get(set_["id"], set_)))
         return False
 
@@ -330,7 +334,8 @@ class _Merge:
                 unclear.append(line["id"])
                 continue
             to = id_ or known or f"{own}-{number}"
-            if to in self.there and self.called.get(to, line["id"]) != line["id"] and not same_name(self.there[to]["name"], line["name"]):
+            if (to in self.there and self.called.get(to, line["id"]) != line["id"] and not same_name(self.there[to]["name"], line["name"])
+                    and key(number) not in map(key, are_same)):
                 taken.append(to)
                 self.cards[to] = dict(self.there[to])
                 continue
@@ -396,7 +401,7 @@ class _Merge:
         by_set = collections.defaultdict(list)
         for id_, line in self.cards.items():
             label = line.get("extra", {}).get("collected", {}).get("as")
-            by_set[line["set"]].append((label or id_[len(line["set"]) + 1:], id_))
+            by_set[line["set"]].append((label or id_.rsplit("-", 1)[1], id_))
         for set_, labels in by_set.items():
             labels += [(i[len(set_) + 1:], "") for i in self.broken if i.startswith(set_ + "-") and i not in self.cards]
             # TCGdex hasn't got these any more, but they are there until somebody has said yes.
