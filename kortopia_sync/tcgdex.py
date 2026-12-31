@@ -61,6 +61,7 @@ class Catalog(NamedTuple):
     broken: list  # ids of what couldn't be read. It is there, so it hasn't disappeared
     left_out: dict  # why -> how many cards
     version: str
+    listed: dict = {}  # set id -> [(`SetLine`, TCGdex's id of the series)] of those without cards. Some ids are there twice
 
 
 def fetch(folder: Path, dry_run: bool, address: str = REPOSITORY, say=print) -> bytes:
@@ -94,7 +95,7 @@ def read(data: bytes, languages: list) -> Catalog:
     if len(broken_files) > max(5, len(texts) * MOST_BROKEN):
         raise Problem(f"{len(broken_files):,} of TCGdex's {len(texts):,} files can't be read, such as {broken_files[0]}. Their shape may have changed. "
                       "No cards were changed")
-    result = Catalog([], [], {}, [], collections.Counter(), version)
+    result = Catalog([], [], {}, [], collections.Counter(), version, collections.defaultdict(list))
     for language in languages:
         _language(language, objects, {path: texts[path] for path in broken_files}, result)
     return result
@@ -124,7 +125,7 @@ def _language(language: str, objects: dict, broken_files: dict, result: Catalog)
         if path.startswith(top) and path.count("/") == 3:
             folder, number = path.rsplit("/", 1)
             folders[folder][number] = value
-    sets, lines = {}, []
+    sets, paths, lines = {}, {}, []
     for path, set_ in objects.items():
         if not path.startswith(top) or path.count("/") != 2:
             continue
@@ -135,13 +136,19 @@ def _language(language: str, objects: dict, broken_files: dict, result: Catalog)
             cards = {n: c for n, c in folders[path].items() if c["name"].get(language)}
             result.broken.extend(f"{language}/{set_['id']}-{p.rsplit('/', 1)[1]}" for p in broken_files if p.startswith(path + "/"))
             if not cards:
+                _list_empty(language, set_, series, result)
                 continue
             if language == "zh-cn" and set_["name"]["zh-cn"] == set_["name"].get("zh-tw"):
                 # The set in traditional characters, listed a second time: mainland China has other sets, with ids of their own.
                 result.left_out["listed as simplified Chinese, but in traditional characters"] += len(cards)
                 continue
             line = _set_line(language, set_, series)
-            sets[set_["id"]] = (line, set_, cards)
+            if set_["id"] in sets:  # The one whose file has the id as its name is the right one.
+                wrong = path if path.rsplit("/", 1)[1] != set_["id"] else paths[set_["id"]]
+                result.left_out[f"in {wrong.split('/', 1)[1]}, which has the id of another set"] += len(cards if wrong == path else sets[set_["id"]][2])
+                if wrong == path:
+                    continue
+            sets[set_["id"]], paths[set_["id"]] = (line, set_, cards), path
             result.series[line["id"]] = series["id"]
         except (KeyError, TypeError, AttributeError) as e:
             raise Problem(f"The set {path} doesn't look as TCGdex's sets used to ({type(e).__name__}: {e}). No cards were changed") from None
@@ -156,7 +163,7 @@ def _language(language: str, objects: dict, broken_files: dict, result: Catalog)
         result.sets.append(line)
         # What can't be read still has its place among the others.
         numbers = [*cards, *(i[len(line["id"]) + 1:] for i in result.broken if i.startswith(line["id"] + "-"))]
-        for position, number in enumerate(sorted(numbers, key=_order), 1):
+        for position, number in enumerate(sorted(numbers, key=order), 1):
             if number in cards:
                 lines.append(_card_line(language, line, number, cards[number], numbers, position, sets))
     if language == "en":
@@ -164,6 +171,14 @@ def _language(language: str, objects: dict, broken_files: dict, result: Catalog)
     else:
         _drop_shared_products(lines, {number for text in broken_files.values() for number in re.findall(r"cardmarket\W+(\d+)", text)})
     result.cards.extend(lines)
+
+
+def _list_empty(language: str, set_: dict, series: dict, result: Catalog) -> None:
+    """A set without cards is only something to look up in, so it does no harm if it says too little."""
+    try:
+        result.listed[f"{language}/{set_['id']}"].append((_set_line(language, set_, series), series["id"]))
+    except (KeyError, TypeError, AttributeError, StopIteration):
+        pass
 
 
 def _set_line(language: str, set_: dict, series: dict) -> dict:
@@ -179,7 +194,7 @@ def _set_line(language: str, set_: dict, series: dict) -> dict:
     return {k: v for k, v in line.items() if v is not None}
 
 
-def _order(number: str) -> tuple:
+def order(number: str) -> tuple:
     """1, 2, 2a, 10, and then those that begin with letters."""
     match = re.match(r"(\D*)(\d*)(.*)", number)
     return bool(match[1]), match[1], int(match[2] or 0), match[3]
