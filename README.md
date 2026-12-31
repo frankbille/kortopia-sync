@@ -12,6 +12,7 @@ Fills the [Kortopia server](https://github.com/frankbille/kortopia-server) with 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works, the price rules, and known pitfalls.
 - [docs/DECISIONS.md](docs/DECISIONS.md): what was chosen and why, and other sources of pictures to choose from.
 - [docs/graded-prices.md](docs/graded-prices.md): research for #9, where prices for graded cards can come from. Nothing decided yet.
+- [docs/simplified-chinese.md](docs/simplified-chinese.md): research for #17, why PTCG-CHS-Datasets isn't used, and what to know when cards are added by hand.
 
 Start with the import. The prices need to know the cards.
 

@@ -1,23 +1,24 @@
 # Simplified Chinese cards from PTCG-CHS-Datasets
 
-Research for #17, done on 31 December 2026. Nothing in the program changes. A new source is the owner's choice.
+Research for #17, done on 31 December 2026, and what was decided from it. Nothing in the program changes here.
 
-## The recommendation
+## The decision
 
-**Don't use it. Wait for TCGdex.** The data is good, and it has all four sets we lack. But nobody who could give permission has given it, and its own terms forbid passing it on:
+The owner decided on 31 December 2026:
+
+- **PTCG-CHS-Datasets isn't used.** Neither its cards nor its pictures.
+- **The old sets are added by hand.** Cards with pictures are collected in a folder on the Mac, and the import reads that folder. That is [#23](https://github.com/frankbille/kortopia-sync/issues/23), and isn't built yet.
+- **New sets are still expected to come from TCGdex**, as for the other languages.
+
+**Why the dataset isn't used.** The data is good, and it has all four sets that the issue asks about. But nobody who could give permission has given it, and its own terms forbid passing it on:
 
 - Its README says that you may not "make PTCG-CHS-Datasets available to any third parties". Our server gives cards and pictures to a few people.
 - Two makers of free sites for collectors asked its maintainer. The answer was that they can't give permission, as they don't own it.
 - The cards come from Pokémon Shanghai. Its website allows "personal entertainment" only, and no copying without written permission.
 
-Waiting costs nothing. TCGdex already lists 41 of these sets, still without cards. When it gets the cards, the next import takes them by itself, with ids that hold.
-Until then the scanner says "We know this picture, but not in Simplified Chinese".
+**The other choices were** to use only its list, without the pictures, which the terms forbid just the same, to ask Pokémon Shanghai in writing first, or to do nothing but wait for TCGdex. Nobody knows when TCGdex gets the old sets.
 
-**The owner chooses one:**
-
-1. **Leave it, and wait for TCGdex** (recommended). Nothing has to be done.
-2. **Ask Pokémon Shanghai in writing first.** The maintainer points there. A yes would settle it, but its [contact page](https://www.pokemon.com.cn/contact/) is for business in mainland China, and says that not everybody gets an answer.
-3. **Use a part of it anyway**: the list of the ordinary sets that TCGdex knows, without any pictures. That is the smallest useful part, 6,082 cards. It still goes against the words of the README. What it takes is [below](#if-the-owner-says-yes-anyway).
+What was found out here and matters for the folder is [at the end](#what-this-means-for-the-folder). Until a card is on the server, the scanner says "We know this picture, but not in Simplified Chinese".
 
 ## May we use it?
 
@@ -44,7 +45,7 @@ A free, non-commercial collection tracker that wanted only names, sets and numbe
 - A number or a name may be a fact that nobody owns. A collection of 13,552 of them, or a picture, is another matter. This isn't legal advice, and no lawyer has looked at it.
 - The website didn't answer the Mac that this was done on. Its pages were read with another tool for reading web pages, which got an ordinary answer.
 
-**Isn't it the same as CardCorpus?** No. CardCorpus also gives no licence to its pictures, but it shares them itself "for identifying cards". This project says no to just what we would do.
+**Isn't it the same as CardCorpus?** No. CardCorpus also gives no licence to its pictures, but it shares them itself "for identifying cards". This project says no to just what we would have done.
 
 ## What it has
 
@@ -94,7 +95,7 @@ A new set would be easy to notice: one request says if the file is new, and a ne
 
 ## Would the ids hold?
 
-For most sets, probably. For the rest, no. The danger is that we choose an id today and TCGdex chooses another one later.
+For most sets, probably. For the rest, no. The danger is that we choose an id today and TCGdex chooses another one later. That goes for cards from any other place than TCGdex, so also for those collected by hand.
 
 | | Cards | Fits with TCGdex? |
 |---|---|---|
@@ -134,7 +135,7 @@ To know it for each card, one would compare the pictures themselves with the sca
 
 ## What would the scanner do?
 
-As the app is [since today](https://github.com/frankbille/kortopia/blob/main/docs/ARCHITECTURE.md#a-card-that-isnt-here), a card that is in the list without a picture of its own:
+As the app is [since 31 December 2026](https://github.com/frankbille/kortopia/blob/main/docs/ARCHITECTURE.md#a-card-that-isnt-here), a card that is in the list without a picture of its own:
 
 | How it could be found | Does it work? |
 |---|---|
@@ -147,17 +148,17 @@ As the app is [since today](https://github.com/frankbille/kortopia/blob/main/doc
 **What a collector would see.** The app draws a card without a picture as its name and number. That is honest, and nothing has to change. The other language's picture is only for the scanner, and should not be sent as the card's own.
 If it is to be shown, it needs words such as "The picture is of the Japanese card".
 
-## If the owner says yes anyway
+## What this means for the folder
 
-These would be the next cards. The sizes are guesses, from what is like it today.
+For [#23](https://github.com/frankbille/kortopia-sync/issues/23):
 
-| Repo | What | How much |
-|---|---|---|
-| kortopia-sync | Read the list for the 36 ordinary sets only. A fixed table of set codes. Ids as TCGdex would write them, and a table for when it writes them otherwise. TCGdex wins on each set that it has. Names for the patterns. No prices. Find the card with the same picture, and use its fingerprint. Nothing of theirs in the repo | As much as CardCorpus' part: about 350 lines, and twice that in tests |
-| kortopia-server | Nothing. Only if the app is to show another language's picture: one more field on the card that says which | None, or small |
-| kortopia | Ordinary sets: nothing to build, but the scanner's checks have to be run with the new cards. A card in the list without a fingerprint must not be called missing. Later, for Gem Packs: read numbers in two parts | Small. Gem Packs are more: the numbers are read on every frame, and all has to be measured again |
-
-That would cover CSV9.5C and CS3aC of the four sets. CBB5C needs the change in the app, and CSDC an id that we make up.
+- **The scanner**: collected cards have pictures of their own, so they get fingerprints as all others do, and nobody has to find a card with the same picture.
+- **Ids**: 36 ordinary sets have the same code in TCGdex as on the card. `001` is the best guess for how it writes a number, as in CSMPiC, but it isn't settled.
+- **What TCGdex says about those sets**: the printed size is right for all 36. The year is wrong for CSM1aC, CSM1bC and CSM1cC (2022, not 2020), and CS1aC has the name of CSM1aC. For Gem Pack 4 the day is wrong (6 February 2026, not 26).
+- **Sets that TCGdex lists twice**: use `CSM1aC` and not `csm1a`, and so on for all 8. Gem Pack 1 has the id `CSV1C` there, which is another set.
+- **Sets that TCGdex doesn't have**, such as CSDC, need an id of our own, which can turn out to be another one later.
+- **Patterns**: most cards in an ordinary set are also printed with one or two patterns, under the same number. They are versions of one card, not cards of their own.
+- **Gem Packs**, such as CBB5C, can be added and shown, but the scanner can't tell their cards apart before the app can read numbers in two parts.
 
 ## How it was looked at
 
