@@ -267,6 +267,15 @@ Measured on 28 December 2026 with all four languages:
 | The same again | 0.7 s | 74 MB | nothing |
 | The container while it waits | | 1 to 3 MB | |
 
+Measured on 31 December 2026 with a folder of 13,678 cards in 140 sets, 3.9 GB, all but 9 of the pictures 300 pixels wide:
+
+| | Time | Size |
+|---|---|---|
+| Cards, first time | 8 s | 98 MB in the server's database, with the fingerprints. A phone gets 0.7 MB |
+| Pictures, first time | 5 min | 0.9 GB sent and kept on the Mac, 1.3 GB on the server |
+| Fingerprints, first time | 3 min 30 s | 42 MB sent, and the same for each phone |
+| The same again, with reading and checking the whole folder | 11 s | nothing |
+
 ## Pitfalls
 
 - **TCGdex's API is behind its repository**, by days or weeks. The app uses the API, so for a while some cards can have another price or version there.

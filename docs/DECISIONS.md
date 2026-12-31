@@ -151,6 +151,10 @@ For [#23](https://github.com/frankbille/kortopia-sync/issues/23), 31 December 20
 | What is by hand about a set | One JSON file in the folder | It belongs to the cards, and those must not be in this repository |
 | The same card with another name at TCGdex | A person says so, with `same` | In CSMPiC it was 5 of 48 cards, all the same card with other words. But a program can't tell that from a wrong number |
 
+**What the scanner can mix up.** Of 13,678 collected cards with fingerprints of small pictures, 5,390 have another one among them that is at least 0.95 alike in artwork and whole card, in 8,713 pairs. In 6,621 pairs the printed number tells the two apart,
+as it is delivered in `printed`. In the other 2,092 pairs, with 667 cards, it doesn't: 142 promos without a number, which differ only in a stamp, 185 cards of the first three Gem Packs, whose size after the line varies, and cards that are in two sets of the same size
+with the same number, 59 pairs. There the app has to ask.
+
 ## Fingerprints for the scanner
 
 For #2. Looked at on 30 December 2026.

@@ -323,6 +323,11 @@ class Numberless(FolderImport):
         self.assertEqual(self.ids(), sorted([MOSS + "-001", self.id]))
         self.assertNotEqual(self.picture(), old)
         self.assertEqual(self.removed(), [])
+        # The id is still made of the first picture, and only the server knows which the second one belongs to.
+        self.collected.remove("NaN3")
+        self.collected.card("NaN6", name="露珠鸟", shade=2)
+        self.assertEqual(self.cards(), [])
+        self.assertEqual((self.ids(), self.removed()), (sorted([MOSS + "-001", self.id]), []))
 
 
 class Picturing(FolderImport):
