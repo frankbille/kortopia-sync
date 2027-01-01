@@ -100,7 +100,7 @@ class Site:
         connection.request(method, self.path + path, body, {**self.headers, **headers})
         response = connection.getresponse()
         data = response.read()  # Fails if the answer is cut off, so half an answer never looks like a whole one.
-        if response.will_close:
+        if response.will_close or self.headers.get("Connection") == "close":
             self._close()
         with self._lock:
             self.requests += 1

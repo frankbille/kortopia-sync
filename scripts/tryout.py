@@ -5,7 +5,7 @@
 
 It needs Docker. The server gets a PostgreSQL database of its own. The script makes containers, a network and a volume of its own, and removes them again.
 """
-import base64, datetime, hashlib, json, os, secrets, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request, zlib
+import base64, datetime, hashlib, json, os, secrets, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request, uuid, zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -38,9 +38,9 @@ def docker(*args, check=True, **options):
     return done
 
 
-def sync(*args, code=0, says=()):
+def sync(*args, code=0, says=(), settings=()):
     """Runs a command in the container, as Coolify's scheduled task does."""
-    done = docker("exec", NAME, "kortopia-sync", *args, check=False)
+    done = docker("exec", *(part for s in settings for part in ("--env", s)), NAME, "kortopia-sync", *args, check=False)
     text = done.stdout + done.stderr
     assert done.returncode == code, f"{args} ended with {done.returncode}, not {code}:\n{text}"
     for part in says:
@@ -76,15 +76,15 @@ def step(text):
 def cards(more=False, moss2=(), japanese=201):
     """What the pretend TCGdex has. Later there is one card more, and then the numbers `moss2` of a set that somebody collected by hand.
     `japanese` is the product that it gives the Japanese card."""
-    product = lambda n: {"thirdParty": {"cardmarket": n}}
-    moss = {"1": repository.card("Pebblit", variants=[{"type": "normal", **product(101)}, {"type": "reverse", **product(101)}]),
-            "2": repository.card("Fernling", variants=[{"type": "holo", **product(102)}, {"type": "holo", "stamp": ["staff"], **product(102)}])}
+    product = lambda n, graded=None: {"thirdParty": {"cardmarket": n, **({"tcgplayer": graded} if graded else {})}}
+    moss = {"1": repository.card("Pebblit", variants=[{"type": "normal", **product(101, 501)}, {"type": "reverse", **product(101, 501)}]),
+            "2": repository.card("Fernling", variants=[{"type": "holo", **product(102, 502)}, {"type": "holo", "stamp": ["staff"], **product(102)}])}
     if more:
         moss["3"] = repository.card("Mossback", variants=[{"type": "normal", **product(103)}])
     both = lambda name: {"ja": name + "リ", "zh-tw": name + "貝"}
     return repository.pack([
         repository.series("Hollow", [repository.cards_set("Moss Hollow", "moss1", moss)]),
-        repository.series("H", [repository.cards_set("H1", "H1", {"001": repository.card(both("Pebb"), variants=[{"type": "normal", **product(japanese)}])},
+        repository.series("H", [repository.cards_set("H1", "H1", {"001": repository.card(both("Pebb"), variants=[{"type": "normal", **product(japanese, 601)}])},
                                                      name=both("Moss"))], name=both("Hollow"), asian=True),
         repository.series("K", [repository.cards_set(code, code, {n: repository.card({"zh-cn": by_hand.name_of(code, n)}, illustrator="Test Painter") for n in numbers},
                                                      name={"zh-cn": by_hand.SET_NAMES[code]}) for code, numbers in (("FERN1C", ("001",)), ("MOSS1C", moss2))],
@@ -120,6 +120,61 @@ def database():
             return
         time.sleep(0.25)
     sys.exit("The database didn't start")
+
+
+def graded_cards():
+    """Prices for the graded cards that somebody has, from a pretend PokeInvest."""
+    source = pretend.PretendSource()
+    settings = ["KORTOPIA_POKEINVEST_KEY=" + source.KEY, "KORTOPIA_POKEINVEST_ADDRESS=" + source.url.replace("127.0.0.1", "host.docker.internal")]
+    an_hour_ago = int((time.time() - 3600) * 1000)
+
+    def has(card, version, company, grade):
+        change = {"id": str(uuid.uuid4()), "type": "add", "copy": str(uuid.uuid4()), "version": version, "condition": "near-mint", "at": an_hour_ago,
+                  "grading": {"company": company, "grade": grade},
+                  "card": {"id": card, "name": "Pebblit", "number": "1", "setID": card.split("/")[1].split("-")[0], "setName": "Moss Hollow", "versions": [version]}}
+        answer = call("/portfolio/sync", {"changes": [change]}, ADMIN)
+        assert not answer.get("refused"), answer
+
+    def shown():
+        return {(p["card"], p["version"], p["company"], p["grade"]): (p.get("market"), p["day"]) for p in call("/portfolio/graded-prices", key=ADMIN)["prices"]
+                if (p["source"], p["currency"]) == ("pokeinvest", "USD")}
+
+    assert "raded" not in sync("prices", says=["OK"]), "without a key it isn't as before"
+    sync("prices", says=["nobody has any", "OK"], settings=settings)
+    has("en/moss1-1", "normal", "psa", "10")
+    has("en/moss1-1", "reverse", "cgc", "pristine-10")
+    has("en/moss1-2", "holo", "cgc", "9.5")
+    has("en/moss1-2", "holo-staff", "psa", "9")
+    has("ja/H1-001", "normal", "psa", "9")
+    today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    source.card("pi_1", "Pebblit #1", "501", pretend.sold("PSA", "10", 150), pretend.sold("PSA", "9", 42.5), pretend.sold("SGC", "10"), pretend.sold("BGS", "10"))
+    source.card("pi_2", "Pebblit [Reverse Holo] #1", "501", pretend.sold("CGC", "Pristine 10", 300))
+    source.card("pi_3", "Fernling #2", "502", pretend.sold("CGC", "9.5"), pretend.sold("PSA", "10", sales=2), pretend.sold("PSA", "9", ago=400))
+    source.card("pi_4", "Pebb #1", "601", pretend.sold("PSA", "9", 20), set_name="Pokemon Japanese Moss")
+    sync("prices", says=["4 of 4 that were due are looked up, with 4 lookups", "sent 4 prices", "3 of 5 have prices", "1 have no product number", "1 have too few", "OK"],
+         settings=settings)
+    expected = {("en/moss1-1", "normal", "psa", "10"): (15000, today), ("en/moss1-1", "normal", "psa", "9"): (4250, today),
+                ("en/moss1-1", "reverse", "cgc", "pristine-10"): (30000, today), ("ja/H1-001", "normal", "psa", "9"): (2000, today)}
+    assert {key: value for key, value in shown().items() if value[0]} == expected, shown()
+    sync("prices", says=["3 of 5 have prices", "OK"], settings=settings)
+    assert source.asked == ["501", "pi_2", "502", "601"], source.asked
+    step("the prices for graded cards, each on the right version, company and grade, and no lookup the second time")
+
+    # As if it were a week later: one grade is gone, and the source then says stop.
+    older = ("import json,datetime; p='/data/graded/pokeinvest.json'; k=json.load(open(p)); "
+             "[a.update(asked=(datetime.date.fromisoformat(a['asked'])-datetime.timedelta(days=7)).isoformat()) for a in k['cards'].values()]; json.dump(k,open(p,'w'))")
+    docker("exec", NAME, "python", "-c", older)
+    source.card("pi_1", "Pebblit #1", "501", pretend.sold("PSA", "9", 42.5))
+    source.instead["pi_2"] = (429, {}, b"{}")
+    sync("prices", code=1, says=["The server has the prices of", "the source says stop", "1 grades have none", "FAILED"], settings=settings)
+    assert shown()["en/moss1-1", "normal", "psa", "10"][0] is None and shown()["en/moss1-1", "normal", "psa", "9"][0] == 4250, shown()
+    asked = len(source.asked)
+    sync("prices", says=["OK"], settings=settings)
+    assert len(source.asked) == asked, "it asked again, after the source had said stop"
+    text = sync("prices", says=["OK"], settings=["KORTOPIA_POKEINVEST_KEY=pk_wrong", settings[1]])
+    assert "pk_wrong" not in text
+    source.close()
+    step("a grade that is gone, and the source says stop, while the ordinary prices are as always")
 
 
 def go():
@@ -257,6 +312,8 @@ def go():
         bring_in(Path(folder), languages="zh-cn", agree=True)
         assert [c["number"] for c in call("/sets/zh-cn/MOSS1C", key=ADMIN)["cards"]] == ["001", "002", "MOSS1C"], "only what nobody has any more goes"
         step("cards that are collected by hand, TCGdex getting their set, and one that is gone")
+
+    graded_cards()
 
     whole = WEB.paths["/prices.json"]
     WEB.paths["/prices.json"] = whole[:len(whole) // 2]
