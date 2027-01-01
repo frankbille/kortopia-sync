@@ -6,6 +6,7 @@ The source allows few lookups a month, and each one counts. So what is known is 
     stopped              The source has said that there are no more this month
     failures             How many runs in a row this part has failed in
     server               Whose prices `given` is about
+    tried                "card\\tversion" -> the day, for new cards whose answer couldn't be used. They come after the other new ones
     cards                "card\\tversion" -> what is known about it:
         product          What it was looked up by
         id               The source's own id of that printing, so that the next time takes one lookup
@@ -24,6 +25,7 @@ import calendar
 import collections
 import datetime
 import math
+import traceback
 from pathlib import Path
 from typing import Optional
 
@@ -31,7 +33,6 @@ from . import files, pokeinvest
 from .pokeinvest import NoMatch, Strange, Wanted
 from .problem import Problem
 from .server import Server
-from .web import Refused
 
 LOOKUPS = 450  # a month. The plan has 500, and the rest is for trying things out by hand
 SPARE = 50  # never used, also if the source says that the plan has become smaller
@@ -69,6 +70,9 @@ class Graded:
             self._work(only_send_again)
         except Problem as e:
             self.problems.append(str(e))
+        except Exception as e:  # Whatever is wrong here, it may not be what stops the ordinary prices, see FORGIVEN.
+            self.say(traceback.format_exc())
+            self.problems.append(f"The program has a fault ({type(e).__name__}). The lines above say where. The ordinary prices were delivered")
         problems = [f"Graded cards: {p}" for p in self.problems]
         if self.dry_run:
             return problems
@@ -89,6 +93,7 @@ class Graded:
         if known.get("month") != month:
             known.update(month=month, used=0, stopped=False)
         known.setdefault("failures", 0)
+        known.setdefault("tried", {})
         if known.get("server") != self.server.site.address:  # It has none of them, or nobody knows which.
             known["server"] = self.server.site.address
             for about in known["cards"].values():
@@ -113,35 +118,39 @@ class Graded:
             return
         for line in needed:
             grades[f"{line['card']}\t{line['version']}"].add(f"{line['company']}\t{line['grade']}")
-        wanted = self._wanted()
+        wanted, there = self._wanted()
         if only_send_again:
             for about in self.cards.values():
                 about["sent"] = False
         else:
             self._look_up(grades, wanted)
-        for about in self.cards.values():  # A price is only believed for as long as its newest sale isn't too old.
+        for key, about in self.cards.items():
+            if key.split("\t")[0] not in there:
+                continue
+            # A price is only believed for as long as its newest sale isn't too old, and the card is the product that it was looked up by.
+            if not wanted.get(key) or wanted[key].product != about["product"]:
+                about.update(prices={}, why=NOT_YET)
             about["prices"] = {grade: price for grade, price in about["prices"].items() if not pokeinvest.is_old(price[1], self.today)}
-        self._deliver(wanted)
+        self._deliver(there)
         if not only_send_again:
             self._report(grades, wanted)
 
-    def _wanted(self) -> dict:
-        """The versions of the server's cards that have a product: "card\tversion" -> Wanted. None for a version without one."""
-        result: dict = {}
-        known = False
+    def _wanted(self) -> tuple:
+        """The versions of the server's cards that have a product, as "card\tversion" -> Wanted, and the ids of all cards."""
+        result, there = {}, set()
         for line in self.server.cards():
             if line.get("removed"):
                 continue
             products = {r["version"]: str(r["id"]) for r in line.get("references") or [] if r.get("source") == pokeinvest.SHOP and r.get("version")}
-            known = known or bool(products)
+            there.add(line["id"])
             versions = tuple(line.get("versions") or ())
-            for version in versions:
-                number = products.get(version, "")
-                result[f"{line['id']}\t{version}"] = Wanted(line["id"], version, number, line.get("name") or "", str(line.get("number") or ""), versions, tuple(
-                    v for v in versions if products.get(v) == number)) if number.isdecimal() else None
-        if not known:
+            for version, number in products.items():
+                if version in versions and number.isdecimal():
+                    sharing = tuple(v for v in versions if products.get(v) == number)
+                    result[f"{line['id']}\t{version}"] = Wanted(line["id"], version, number, line.get("name") or "", str(line.get("number") or ""), versions, sharing)
+        if not result:
             raise Problem("None of the server's cards says which product it is at TCGplayer, so nothing was looked up or changed. Run the import on the Mac")
-        return result
+        return result, there
 
     def _look_up(self, grades: dict, wanted: dict) -> None:
         new, again = [], []
@@ -153,6 +162,7 @@ class Graded:
                 new.append(key)
             elif (self.today - datetime.date.fromisoformat(about["asked"])).days >= (RENEW_DAYS if about["prices"] else NOTHING_DAYS):
                 again.append(key)
+        new.sort(key=lambda key: (self.known["tried"].get(key, ""), key))
         again.sort(key=lambda key: (bool(self.cards[key]["prices"]), self.cards[key]["asked"]))
         if self.dry_run:
             self.say(f"Graded cards: would look up {len(new):,} new ones and renew {len(again):,}, with the {self._left():,} lookups that are left this month.")
@@ -187,12 +197,20 @@ class Graded:
         except NoMatch as e:
             id_, why = None, str(e)
         except Strange as e:
-            self._fault(f"The answer about a card can't be used: {e}. Its prices stay as they are. If it goes on, the source has changed, and the program has to")
+            text = f"An answer from PokeInvest can't be used: {e}. What we have stays as it is. If it goes on, the source has changed, and the program has to"
+            if text not in self.problems:
+                self.problems.append(text)
             if same:
                 about["asked"] = self.today.isoformat()
-                self._save()
+            else:
+                self.known["tried"][key] = self.today.isoformat()
+            self._save()
+            self.faults += 1
+            if self.faults >= FAULTS:
+                raise Enough("the source gave too many answers that can't be used, and is left alone for today") from None
             return
         self.faults = 0
+        self.known["tried"].pop(key, None)
         day = self.today.isoformat()
         if same and about["prices"] and not prices and not about["doubt"]:
             about.update(asked=day, doubt=True)  # A source that suddenly has nothing may have a fault.
@@ -229,52 +247,44 @@ class Graded:
     def _ask(self, by: str) -> Optional[pokeinvest.Answer]:
         """One lookup. None if the source doesn't have the card."""
         known = self.known
-        while True:
-            if not self._left():
-                raise Enough("this month's lookups are used up. The rest waits for the next month")
-            known["used"] += 1
-            self.asked += 1
+        if not self._left():
+            raise Enough("the lookups of this month are used up. The rest waits for the next month")
+        known["used"] += 1
+        self.asked += 1
+        self._save()
+        try:
+            reply = self.source.ask(by)
+        except Problem as e:
+            self.problems.append(f"{e}. Nothing more was looked up today, and the prices stay. The next run tries again")
+            raise Enough("the source can't be reached") from None
+        # It also knows of lookups made elsewhere with the key, and of those before the folder was lost.
+        known["used"] = max(known["used"], reply.used or 0)
+        known["limit"] = reply.limit or known.get("limit")
+        self._save()
+        if reply.status == 200:
+            return pokeinvest.read(reply.data, self.today)
+        if reply.status == 404:
+            return None
+        if reply.status == 429:
+            known["stopped"] = reply.used is None or reply.limit is None or reply.used >= reply.limit
             self._save()
-            try:
-                reply = self.source.ask(by)
-            except Refused as e:
-                self.problems.append(f"{e}. Nothing more was looked up today, and the prices stay. The next run tries again")
-                raise Enough("the source can't be reached") from None
-            # It also knows of lookups made elsewhere with the key, and of those before the folder was lost.
-            known["used"] = max(known["used"], reply.used or 0)
-            known["limit"] = reply.limit or known.get("limit")
-            self._save()
-            if reply.status == 200:
-                return pokeinvest.read(reply.data, self.today)
-            if reply.status == 404:
-                return None
-            if reply.status == 429:
-                used_up = reply.used is None or reply.limit is None or reply.used >= reply.limit
-                known["stopped"] = used_up
-                self._save()
-                self.problems.append("PokeInvest says that there are no more lookups " + (
-                    "this month, sooner than we had counted. Is the key used somewhere else? It goes on by itself next month" if used_up else "now. The next run tries again"))
-                raise Enough("the source says stop")
-            if reply.status in (401, 403):
-                self.problems.append(f"PokeInvest doesn't take the key (the answer was {reply.status}). Put the right one in KORTOPIA_POKEINVEST_KEY, or take it "
-                                     "away to do without these prices")
-                raise Enough("the source doesn't take the key")
-            self._fault(f"PokeInvest has a fault (the answer was {reply.status}). The next run tries again")
-
-    def _fault(self, text: str) -> None:
-        self.faults += 1
-        if text not in self.problems:
-            self.problems.append(text)
-        if self.faults >= FAULTS:
-            raise Enough("the source gave too many answers that can't be used, and is left alone for today")
+            self.problems.append("PokeInvest says that there are no more lookups " + (
+                "this month, sooner than we had counted. Is the key used somewhere else? It goes on by itself next month" if known["stopped"] else
+                "now. The next run tries again"))
+            raise Enough("the source says stop")
+        if reply.status in (401, 403):
+            self.problems.append(f"PokeInvest doesn't take the key (the answer was {reply.status}). Put the right one in KORTOPIA_POKEINVEST_KEY, or take it "
+                                 "away to do without these prices")
+            raise Enough("the source doesn't take the key")
+        raise Strange(f"it was {reply.status}")
 
     # Delivering ----------------------------------------------------------------------------------------------------------
 
-    def _deliver(self, wanted: dict) -> None:
+    def _deliver(self, there: set) -> None:
         """The prices on the day they were looked up, and today what no longer has one."""
         if self.dry_run:
             return
-        cards = {key: about for key, about in self.cards.items() if key in wanted}
+        cards = {key: about for key, about in self.cards.items() if key.split("\t")[0] in there}
         days = collections.defaultdict(list)
         for key, about in cards.items():
             if not about["sent"]:
@@ -302,7 +312,8 @@ class Graded:
     def _send(self, day: str, lines: list) -> None:
         result = self.server.deliver_graded_prices(pokeinvest.SOURCE, pokeinvest.CURRENCY, day, lines)
         if result.refused_count:
-            raise Problem(f"The server didn't take {result.refused_count:,} of the prices ({result.refused[0].get('detail') if result.refused else 'it doesn`t say why'}). "
+            why = result.refused[0].get("detail") if result.refused else "no reason given"
+            raise Problem(f"The server didn't take {result.refused_count:,} of the prices ({why}). "
                           "Update the server if it is an old one. The next run tries again")
 
     def _report(self, grades: dict, wanted: dict) -> None:

@@ -168,8 +168,8 @@ def match(answer: Answer, wanted: Wanted) -> str:
     """The source's id of our card in our version. All has to fit: product, language, number, name and printing."""
     first = answer.listed[0]
     language = wanted.card.split("/")[0]
-    words = re.findall(r"[a-z]+", answer.set_name.lower())
-    if (answer.product != wanted.product or [w for w in words if w in LANGUAGES.values()] != [LANGUAGES[language]] * (language in LANGUAGES)
+    named = set(re.findall(r"[a-z]+", answer.set_name.lower())) & set(LANGUAGES.values())
+    if (answer.product != wanted.product or named != ({LANGUAGES[language]} if language in LANGUAGES else set())
             or not _same_number(wanted.number, first.number) or language == "en" and not _same_name(wanted.name, first.name)):
         raise NoMatch(OTHER_CARD)
     fits = [one for one in answer.listed if one.printing in printings(wanted, wanted.version)]

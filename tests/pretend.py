@@ -1,4 +1,4 @@
-"""Pretend price files, a pretend web and a pretend Kortopia server, all in memory. Everything here is invented."""
+"""Pretend price files, a pretend web, a pretend PokeInvest and a pretend Kortopia server, all in memory. Everything here is invented."""
 from __future__ import annotations
 
 import base64
@@ -86,12 +86,67 @@ class PretendWeb:
             handler.close_connection = True  # cut off
 
 
+def sold(grader="PSA", grade="10", usd=100.0, sales=5, ago=10, basis="median", **fields) -> dict:
+    """What a grade sells for, as in PokeInvest's answers. The newest sale was `ago` days ago."""
+    newest = (datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=ago)).isoformat()
+    return {"basis": basis, "change_vs_previous_window": None, "grade": grade, "grader": grader, "high_usd": usd * 1.5, "low_usd": usd / 2, "median_usd": usd,
+            "newest_sale": {"date": newest, "usd": usd}, "sales": sales, "window_days": 90, **fields}
+
+
+class PretendSource:
+    """PokeInvest's `/api/prices/<card>`. `cards` has its id -> {"name", "product", "set_name", "graded"}. As the real one, a product number gives the
+    first card with it, and names the others. `used` counts up with each lookup, and `limit` is where it says stop.
+    `instead` has what was asked for -> (status, headers, body) or None, for answers that aren't as they should be."""
+
+    KEY = "pk_pretend"
+
+    def __init__(self, web: PretendWeb = None):
+        self.web = web or PretendWeb()
+        self.url = self.web.url
+        self.cards, self.instead, self.asked = {}, {}, []
+        self.used, self.limit, self.counts = 0, 500, True  # without `counts`, it doesn't say how many are used
+        ask, self.web._answer = self.web._answer, self._answer
+        self._others = ask
+
+    def card(self, id_: str, name: str, product: str, *graded, set_name="Pokemon Moss Hollow") -> None:
+        self.cards[id_] = {"name": name, "product": product, "set_name": set_name, "graded": list(graded)}
+
+    def close(self) -> None:
+        self.web.close()
+
+    def _answer(self, handler) -> None:
+        path = handler.path.split("?")[0]
+        if path.startswith("/api/prices/"):
+            self.web.paths[path] = lambda handler: self._prices(handler, path.rsplit("/", 1)[1])
+        self._others(handler)
+
+    def _prices(self, handler, by: str):
+        if handler.headers.get("X-API-Key") != self.KEY:
+            return _json(401, {"error": "api key not recognised"})
+        self.asked.append(by)
+        headers = lambda: {"X-Calls-Used": str(self.used), "X-Calls-Limit": str(self.limit)} if self.counts else {}
+        if self.used >= self.limit:
+            return 429, headers(), b'{"error": "monthly limit reached"}'
+        self.used += 1
+        if by in self.instead:
+            return self.instead[by]
+        same = [id_ for id_, c in self.cards.items() if by in (id_, c["product"])]
+        if not same:
+            return 404, headers(), json.dumps({"error": "card not found", "id": by}).encode()
+        id_, c = same[0], self.cards[same[0]]
+        others = [{"name": o["name"], "pokeinvest_id": i} for i, o in self.cards.items() if i != id_ and o["product"] == c["product"]]
+        value = {"pokeinvest_id": id_, "name": c["name"], "set_name": c["set_name"], "tcgplayer_id": c["product"], "currency": "USD", "ungraded": {},
+                 "graded": c["graded"], **({"other_printings": others} if others else {})}
+        return 200, headers(), json.dumps(value).encode()
+
+
 class PretendServer:
     """The Kortopia server's delivery API. Give `url` and KEY to kortopia_sync.server.Server.
 
     sets, cards: id -> line (a removed one is {"id", "removed": True}). images: (card, size) -> (content, derived).
     prices: (source, currency, day) -> {(card, version): (market, low)}. deliveries: (kind, query, lines) of every POST.
     fingerprints: (method, card) -> [(picture, data)], for the ways in `methods`.
+    graded: the (card, version, company, grade) that somebody has, or None for a server from before that. graded_prices: day -> {the same: market}.
     """
 
     def __init__(self, web: PretendWeb = None):
@@ -99,10 +154,13 @@ class PretendServer:
         self.url = self.web.url
         self.sets, self.cards, self.images, self.prices, self.deliveries = {}, {}, {}, {}, []
         self.fingerprints, self.methods = {}, {"vision2-crop1"}
-        self.refuse = set()  # (card, version) of price lines that are not taken
+        self.graded, self.graded_prices = [], {}
+        self.refuse = set()  # (card, version) of price lines that are not taken, or (card, version, company, grade)
         self._lock = threading.Lock()
         for kind in ("sets", "cards", "images", "prices", "fingerprints"):
             self.web.paths[f"/api/v1/ingest/{kind}"] = self._route(kind)
+        self.web.paths["/api/v1/ingest/graded-cards"] = self._route("graded-cards")
+        self.web.paths["/api/v1/ingest/graded-prices"] = self._route("graded-prices")
 
     def close(self) -> None:
         self.web.close()
@@ -113,6 +171,28 @@ class PretendServer:
         value = max(rows)[1] if rows else None
         return None if value == (None, None) else value
 
+    def shown_graded(self, card: str, version: str, company: str, grade: str):
+        """The price of the newest day that says something about it."""
+        rows = [(day, rows[card, version, company, grade]) for day, rows in self.graded_prices.items() if (card, version, company, grade) in rows]
+        return max(rows)[1] if rows else None
+
+    def _graded_prices(self, query: dict, lines: list):
+        if (query["source"], query["currency"]) != ("pokeinvest", "USD"):
+            return _json(400, {"code": "invalid"})
+        refused, changes, counts = [], {}, {"added": 0, "changed": 0, "unchanged": 0}
+        old = self.graded_prices.get(query["day"], {})
+        for number, line in enumerate(lines, 1):
+            key = (line["card"], line["version"], line["company"], line["grade"])
+            if "removed" in self.cards.get(line["card"], {"removed": True}) or key in self.refuse:
+                refused.append({"line": number, "id": line["card"], "code": "invalid", "detail": "There is no such thing"})
+                continue
+            counts["added" if key not in old else "unchanged" if old[key] == line.get("market") else "changed"] += 1
+            changes[key] = line.get("market")
+        code = "too_many_refused" if len(refused) > len(lines) * 0.1 else None
+        if not code:
+            self.graded_prices.setdefault(query["day"], {}).update(changes)
+        return _delivery(code, counts, 0, refused)
+
     def _route(self, kind: str):
         def answer(handler):
             if handler.headers.get("Authorization") != "Bearer " + KEY:
@@ -120,6 +200,8 @@ class PretendServer:
             query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(handler.path).query))
             with self._lock:
                 if kind == "fingerprints" and query.get("method") not in self.methods:
+                    return _json(404, {"code": "not_found"})
+                if kind.startswith("graded") and self.graded is None:
                     return _json(404, {"code": "not_found"})
                 if handler.command == "GET":
                     return self._list(handler, kind, query)
@@ -130,7 +212,7 @@ class PretendServer:
                     body = gzip.decompress(body)
                 lines = [json.loads(line) for line in body.splitlines() if line.strip()]
                 self.deliveries.append((kind, query, lines))
-                return self._save(kind, query, lines)
+                return self._graded_prices(query, lines) if kind == "graded-prices" else self._save(kind, query, lines)
         return answer
 
     def _list(self, handler, kind: str, query: dict):
@@ -140,6 +222,8 @@ class PretendServer:
         elif kind == "images":
             lines = [{"card": card, "size": size, "sha256": hashlib.sha256(data).hexdigest(), "derived": derived}
                      for (card, size), (data, derived) in self.images.items()]
+        elif kind == "graded-cards":
+            lines = [dict(zip(("card", "version", "company", "grade"), key)) for key in self.graded]
         else:
             lines = list(getattr(self, kind).values())
         data = "".join(json.dumps(line) + "\n" for line in lines).encode()
