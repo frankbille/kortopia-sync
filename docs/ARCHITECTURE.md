@@ -169,7 +169,7 @@ If ours is another than the one in the answer, a second lookup by PokeInvest's o
 - Cards that were never looked up come first, as many as there are lookups for. Then cards without a price, after 30 days, and then the others after 7 days, the oldest first. Those share what is left of the month evenly over its days.
 - Their month begins on the 1st, but they don't say in which time zone. Ours begins at noon UTC.
 - After a 429 that says that all are used, nothing is asked again that month. Any other 429 only stops that run.
-- A new card whose answer can't be used waits a week, and one that the connection was lost for waits a day. After that they come last, so that they don't keep the others from being looked up.
+- A new card whose answer can't be used waits a week, and one that the connection was lost for waits a day. After that such new cards come last, so that they don't keep the others from being looked up.
 - No request is made a second time by itself, as it would count.
 
 **What is remembered**, in `graded/pokeinvest.json`: the count, and for each card what it was looked up by, when, its prices, and which grades the server was given. An answer is kept before the next lookup, and delivered at the end with the day it was looked up. If the file is lost, the cards are looked up
@@ -178,7 +178,7 @@ again. For each grade that somebody has and that has no price, the server is tol
 **Taking away.** A grade that is gone goes at once. If all of a card's prices are gone, they stay until the next lookup says the same, a week later: the source may have a fault. A card whose product number is another one or gone loses its prices at once, as they were of something else.
 The same goes when other versions have come to share its product.
 If that happens to more than a tenth of the cards with prices on one day, and more than 2, their prices stay and the run fails: an older version of the import may have been run.
-If the source has nothing for 3 cards in a row that had prices, all prices stay and the run fails: then it is the source that has changed. One card is looked up each day until it has something again. In both cases `--trust` takes the prices away after all. If no card on the server has a number, nothing is changed.
+The same limit goes for cards that the source suddenly has nothing for: with more, all of them stay and the run fails until it has something again, as it is likelier that the source has changed. In both cases `--trust` takes the prices away after all. If no card on the server has a number, nothing is changed.
 
 **When it fails**, the ordinary prices are already delivered, and the run ends as failed: no connection, a key that isn't taken, an answer that can't be used, a stop that came too early, or a server that refuses something. Answers that can't be used change nothing, and after 3 in a row the source is left alone that day.
 Coolify turns a task off when it fails 10 times in a row, and the ordinary prices would stop with it. So every 7th failure in a row of this part is said, but doesn't count.

@@ -494,7 +494,7 @@ class TakingAway(Job):
                 self.ok(2, trust=True)
                 self.assertEqual([self.price(n) for n in (1, 2, 3, 4)], [None] * 4)
 
-    def test_a_source_that_has_nothing_at_all_takes_no_prices_away(self):
+    def test_a_source_that_has_nothing_takes_no_prices_away(self):
         numbers = range(1, 21)
 
         def gone():
@@ -504,34 +504,100 @@ class TakingAway(Job):
             for card in self.source.cards.values():
                 card["graded"] = []
 
+        def some_empty():
+            for n in numbers:
+                if n % 3:
+                    self.source.cards[f"pi_{n}"]["graded"] = []
+
         def other_names():
             for card in self.source.cards.values():
                 card["set_name"] = "Japanese"
 
-        for name, broken in (("no cards", gone), ("no prices", empty), ("other names", other_names)):
-            with self.subTest(name):
+        for broken in (gone, empty, some_empty, other_names):
+            with self.subTest(broken.__name__):
                 self.setUp()
                 self.cards(*numbers)
                 self.ok()
                 broken()
-                self.fails("suddenly has nothing for 3 cards in a row", 7)
-                for day in range(8, 45):
+                for day in range(7, 40):
                     self.run_job(day)
-                    self.assertEqual(self.kept()["failures"], day - 6)
-                    self.assertLessEqual(len(self.asked), 2)
+                self.assertGreater(self.kept()["failures"], 25)
+                self.fails("suddenly has nothing for", 40)
                 self.assertEqual({self.price(n) for n in numbers}, {10000})
                 self.source.cards.clear()
                 self.cards(*numbers)
-                self.ok(45)
-                self.assertEqual(self.kept()["nothing"], [])
+                for day in range(41, 52):
+                    self.run_job(day)
+                self.ok(52)
+                self.assertEqual({about["doubt"] for about in self.kept()["cards"].values()}, {0})
+
+    def test_a_source_that_has_lost_one_kind_of_version(self):
+        numbers = range(1, 9)
+        for n in numbers:
+            self.card(n, versions=("normal", "reverse"))
+            self.have(n)
+            self.have(n, "reverse")
+            self.listed(n)
+            self.source.card(f"pi_{90 + n}", f"Pebblit [Reverse Holo] #{n}", str(500 + n), sold(usd=50))
+        self.ok()
+        for n in numbers:
+            self.source.cards[f"pi_{90 + n}"]["graded"] = []
+        for day in range(7, 30):
+            self.run_job(day)
+        self.assertEqual({(self.price(n), self.price(n, version="reverse")) for n in numbers}, {(10000, 5000)})
+
+    def test_three_versions_of_one_card_are_not_many(self):
+        versions = ("normal", "reverse", "normal-1st-edition")
+        self.card(1, versions=versions)
+        for id_, version, name in zip("123", versions, ("", " [Reverse Holo]", " [1st Edition]")):
+            self.have(1, version)
+            self.source.card("pi_" + id_, f"Pebblit{name} #1", "501", sold())
+        self.ok()
+        self.source.cards.clear()
+        self.ok(7)
+        self.ok(14)
+        self.assertEqual([self.price(version=v) for v in versions], [None] * 3)
+
+    def test_cards_that_nobody_has_any_more_are_not_in_doubt(self):
+        self.cards(1, 2)
+        self.ok()
+        self.source.cards.clear()
+        self.ok(7)
+        self.server.graded.clear()
+        self.cards(3, 4)
+        self.ok(8)
+        del self.source.cards["pi_3"]
+        self.ok(15)
 
     def test_when_it_is_right_that_many_have_no_price(self):
-        self.cards(1, 2, 3)
+        self.cards(*range(1, 11))
         self.ok()
         self.source.cards.clear()
         self.fails("run the prices with --trust", 7)
         self.ok(7, trust=True)
+        self.assertEqual({self.price(n) for n in range(1, 11)}, {None})
+        self.cards(11)
+        self.ok(8)
+
+    def test_prices_that_wait_for_somebody_still_get_too_old(self):
+        self.cards(1, 2, 3)
+        self.ok()
+        for n in (1, 2, 3):
+            self.card(n, product="")
+        self.card(4)
+        self.fails("have another product number", pokeinvest.OLDEST_SALE + 60)
         self.assertEqual([self.price(n) for n in (1, 2, 3)], [None] * 3)
+
+    def test_a_card_without_a_price_waits_a_week_after_a_lost_connection(self):
+        self.cards(1)
+        self.source.cards.clear()
+        self.ok()
+        self.source.instead["501"] = None
+        self.fails("No connection", 30)
+        del self.source.instead["501"]
+        self.listed()
+        self.assertEqual(self.ok(36), [])
+        self.assertEqual(self.ok(37), ["501"])
 
     def test_a_server_from_a_backup_and_a_card_without_a_product(self):
         self.cards(1)

@@ -7,15 +7,14 @@ The source allows few lookups a month, and each one counts. So what is known is 
     failures             How many runs in a row this part has failed in
     server               Whose prices `given` is about
     tried                "card\\tversion" -> [the day it may be looked up again, basis], for new cards that it went wrong for. They come last then
-    nothing              The cards with prices that the source has had nothing for, since it last had something for one. Many: the fault is the source's
     none                 "card\\tversion" -> the grades that somebody has, and that the server was told have no price
     cards                "card\\tversion" -> what is known about it:
         basis            What made these prices this version's: the product it was looked up by, and the versions that share it
         id               The source's own id of that printing, so that the next time takes one lookup
         asked            The day it was last looked up
         day, prices      The day of the prices, and "company\\tgrade" -> [cents, day of the newest sale]
-        why              Why there are none
-        doubt            The source had nothing the last time. The prices stay until it says so again
+        why              Why there are none, or why there will be none
+        doubt            How many times in a row the source has had nothing, while the prices stay
         sent             Whether the server has got the prices
         given            The grades that the server was given a price for, and may still show. The sync key can't read them
 
@@ -41,8 +40,7 @@ SPARE = 50  # never used, also if the source says that the plan has become small
 RENEW_DAYS = 7
 NOTHING_DAYS = 30  # until a card without prices is looked up again
 FAULTS = 3  # in a row, and the source is left alone for the day
-MOST_LOST = 0.1  # of the cards with prices, that may get another product or none in one day. And never fewer than 2
-MOST_NOTHING = 2  # cards with prices in a row that the source has nothing for. With more, it is the source that is strange
+MOST_LOST = 0.1  # of the cards with prices, that may get another product or none in one day, or that the source may have nothing for. And never fewer than 2
 FORGIVEN = 7  # Coolify turns a task off after 10 failures in a row, and the ordinary prices with it. So every 7th in a row doesn't count.
 
 NO_PRODUCT = "have no product number that we are sure about"
@@ -107,7 +105,7 @@ class Graded:
         month = self.month_day.isoformat()[:7]
         if known.get("month") != month:
             known.update(month=month, used=0, stopped=False, limit=None)
-        for name, empty in (("failures", 0), ("tried", {}), ("none", {}), ("nothing", [])):
+        for name, empty in (("failures", 0), ("tried", {}), ("none", {})):
             known.setdefault(name, empty)
         if known.get("server") != self.server.site.address:  # It has none of them, or nobody knows which.
             known["server"] = self.server.site.address
@@ -155,8 +153,9 @@ class Graded:
                 about.update(basis="", id=None, prices={}, why=NOT_YET)  # so that it is a new one when it has a product again
         if not only_send_again:
             self._look_up({key: some for key, some in grades.items() if key not in lost}, wanted)
+            self._doubtful([key for key in grades if key.split("\t")[0] in there])
         for key, about in self.cards.items():
-            if key.split("\t")[0] not in there or key in lost:
+            if key.split("\t")[0] not in there:
                 continue
             # And for as long as its newest sale isn't too old.
             about["prices"] = {grade: price for grade, price in about["prices"].items() if not pokeinvest.is_old(price[1], self.today)}
@@ -166,6 +165,19 @@ class Graded:
         self._deliver(there, known)
         if not only_send_again:
             self._report(grades, wanted)
+
+    def _doubtful(self, needed: list) -> None:
+        """Takes away the prices that the source has had nothing for twice. If it is so for many cards, it is more likely that the source is wrong."""
+        priced = {key: self.cards[key] for key in needed if key in self.cards and self.cards[key]["prices"]}
+        doubtful = {key: about for key, about in priced.items() if about["doubt"]}
+        count, of = (len({key.split("\t")[0] for key in some}) for some in (doubtful, priced))  # Versions of one card are often in one answer.
+        if count > max(2, of * MOST_LOST) and not self.trust:
+            self.problems.append(f"PokeInvest suddenly has nothing for {count:,} of the {of:,} cards that it had prices for. They stay as they are. If it goes on, the "
+                                 "source has changed, and the program has to. If it is right after all, run the prices with --trust")
+            return
+        for about in doubtful.values():
+            if about["doubt"] > 1 or self.trust:
+                about.update(prices={}, doubt=0)
 
     def _wanted(self) -> tuple:
         """The versions of the server's cards that have a product, as "card\tversion" -> Wanted, and the ids of all cards."""
@@ -197,8 +209,6 @@ class Graded:
                     new.append(key)
                 elif since(until) >= 0:
                     late.append(key)
-            elif self.trust and about["doubt"]:
-                new.append(key)  # Somebody has looked at it, and waits.
             elif since(about["asked"]) >= (RENEW_DAYS if about["prices"] else NOTHING_DAYS):
                 again.append(key)
         again.sort(key=lambda key: (bool(self.cards[key]["prices"]), self.cards[key]["asked"]))
@@ -252,30 +262,19 @@ class Graded:
             raise
         self.faults = 0
         self.known["tried"].pop(key, None)
-        day, nothing = self.today.isoformat(), self.known["nothing"]
-        if prices:
-            nothing.clear()
-        elif same and about["prices"] and key not in nothing:
-            nothing.append(key)
-        strange = len(nothing) > MOST_NOTHING and not self.trust
-        if same and about["prices"] and not prices and (strange or not about["doubt"]):
-            about.update(asked=day, doubt=True)  # A source that suddenly has nothing may have a fault.
-            if strange:
-                self._save()
-                self.problems.append(f"PokeInvest suddenly has nothing for {len(nothing):,} cards in a row that it had prices for. They stay as they are, and one card is "
-                                     "looked up each day until it has something again. If it goes on, the source has changed, and the program has to. If it is right "
-                                     "after all, run the prices with --trust")
-                raise Enough("the source has nothing for too many cards, and is left alone for today")
+        day = self.today.isoformat()
+        if same and about["prices"] and not prices:  # It may have a fault, so they stay for now. See _doubtful.
+            about.update(asked=day, id=id_, why=why, doubt=about["doubt"] + 1)
         else:
             given = about["given"] if about else []
             self.cards[key] = {"basis": card.basis, "id": id_, "asked": day, "day": day, "prices": {"\t".join(grade): list(price) for grade, price in prices.items()},
-                               "why": why, "doubt": False, "sent": False, "given": given}
+                               "why": why, "doubt": 0, "sent": False, "given": given}
         self._save()
 
     def _went_wrong(self, key: str, card: Wanted, days: int) -> None:
         about = self.cards.get(key)
-        if about and about["basis"] == card.basis:
-            about["asked"] = self.today.isoformat()
+        if about and about["basis"] == card.basis:  # Again in a week
+            about["asked"] = (self.today - datetime.timedelta(days=0 if about["prices"] else NOTHING_DAYS - RENEW_DAYS)).isoformat()
         else:
             self.known["tried"][key] = [(self.today + datetime.timedelta(days=days)).isoformat(), card.basis]
         self._save()

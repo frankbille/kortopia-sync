@@ -211,6 +211,9 @@ class Matching(unittest.TestCase):
         for words in ("1st Edition", "1st Ed", "Reverse", "Staff", "Prerelease", "Jumbo", "Master Ball Pattern", "Pok\u00e9 Ball Foil"):
             with self.subTest(words):
                 self.fails(UNCLEAR, there(f"Pebblit {words} #12"), ours())
+        for words in ("Master Ball", "- Cosmos Holo"):
+            with self.subTest(words):
+                self.fails(OTHER_CARD, there(f"Pebblit {words} #12"), ours())
         self.gets("pi_1", there("Master Ball #12"), ours(name="Master Ball"))
 
     def test_japanese_names_are_not_compared(self):

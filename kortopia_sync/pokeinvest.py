@@ -44,6 +44,7 @@ NAME = re.compile(r"([^\[\]()#]+?)((?:\s*(?:\[[^\[\]()#]+\]|\([^\[\]()#]+\)))*)(
 LANGUAGES = {"en": set(), "ja": {"japanese"}}  # which of these words are in the name of the set
 LANGUAGE_WORDS = {"japanese", "chinese", "korean", "thai", "indonesian"}
 PRINTING_WORDS = re.compile(r"\b((1st|first) ed|reverse|shadowless|staff|pre-?release|jumbo|stamp|(pok[eé]|master) ?ball (pattern|holo|foil))", re.I)
+PATTERN_WORDS = {"ball", "cosmos", "holo", "foil", "pattern"}  # also in names, so only strange if ours doesn't have them
 SAYS_LITTLE = {"ex", "gx", "v", "vmax", "vstar", "lv", "x", "energy"}
 ID = re.compile(r"pi_\d+")
 MOST = 20_000_000  # dollars
@@ -229,4 +230,4 @@ def _same_name(ours: str, theirs: str) -> bool:
     plain = lambda n: "".join(c for c in unicodedata.normalize("NFKD", n.lower()) if not unicodedata.combining(c) and c not in "'\u2019")
     one, other = ({"mega" if w == "m" else w for w in re.findall(r"[a-z0-9]+", plain(n))} for n in (ours, theirs))
     one, other = one - SAYS_LITTLE or one, other - SAYS_LITTLE or other
-    return bool(one and other) and (one <= other or other <= one)
+    return bool(one and other) and (one <= other or other <= one) and not (other - one) & PATTERN_WORDS
