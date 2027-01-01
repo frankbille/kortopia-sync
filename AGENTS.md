@@ -105,7 +105,7 @@ The result of every piece of work is a pull request to `main`, tested and ready 
   `+kortopia-agent[bot]@users.noreply.github.com`. The owner's own commits use `github@frankbille.dk`. The computer's global git email must still never end up here.
   If the email is wrong: stop and say so, don't set another.
 - On the owner's Mac, use `kortopia-gh` instead of `gh` for everything that writes to GitHub: pull requests, comments, labels, issues, merging. It takes the same arguments.
-  If it fails, stop and say so; don't fall back to `gh`. The bot can't do two things, and the owner's login does them: cards on the project board, and uploading pictures if that turns out not to work.
+  If it fails, stop and say so; don't fall back to `gh`. The bot can't do two things, and the owner's login (`gh`) does them: cards on the project board, and uploading pictures (`--attach`).
 - Commit along the way, in sensible steps. Never commit or push to `main` directly. (The first version was, once, because the owner said so.)
 - Never use `git push --mirror` or `--all`: local tool checkpoints (`refs/orca/`) hold the other email.
 - The GitHub repo is public. Never commit passwords, tokens, keys, addresses of the owner's servers or personal data either. What was committed once stays in the history.
