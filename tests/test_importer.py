@@ -327,6 +327,68 @@ class LosingVersions(ImportCase):
         self.assertEqual((self.asked, self.posts()), ([], []))
 
 
+def two_shops(count, tcgplayer=True, **more):
+    """en/moss1 with a product at Cardmarket on every card, and one at TCGplayer. `more` is "n1" -> TCGplayer's for that card, or None."""
+    value = {}
+    for n in range(1, count + 1):
+        number = more.get(f"n{n}", 600 + n if tcgplayer else None)
+        value[str(n)] = card(thirdParty={"cardmarket": 500 + n, **({"tcgplayer": number} if number else {})})
+    return [series("Moss", [cards_set("Moss Hollow", "moss1", value, official=99)])]
+
+
+class TCGplayerProducts(ImportCase):
+    def sources(self, card_):
+        return [(r["source"], r["id"]) for r in self.server.cards[card_].get("references", [])]
+
+    def test_new_ones_need_no_question_and_are_sent_once(self):
+        self.source(two_shops(5, tcgplayer=False))
+        self.assertEqual(self.cards(), [])
+        self.forget()
+        self.source(two_shops(5))
+        self.assertEqual(self.cards(answer=False), [])
+        self.assertEqual(self.asked, [])
+        self.assertEqual(len(self.delivered()), 5)
+        self.assertEqual(self.sources("en/moss1-1"), [("cardmarket", "501"), ("tcgplayer", "601")])
+        self.forget()
+        self.assertEqual(self.cards(answer=False), [])
+        self.assertEqual((self.asked, self.posts()), ([], []))
+
+    def test_losing_only_that_is_asked_about(self):
+        self.source(two_shops(5))
+        self.assertEqual(self.cards(), [])
+        self.forget()
+        self.source(two_shops(5, n1=None))
+        self.assertIn("take versions or prices from 1 cards", " ".join(self.cards()))
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(self.cards(answer=False), [])
+        self.assertEqual((len(self.asked), self.posts()), (1, []))
+        self.assertEqual(self.sources("en/moss1-1"), [("cardmarket", "501"), ("tcgplayer", "601")])
+        self.assertEqual(self.cards(answer=True), [])
+        self.assertEqual(self.sources("en/moss1-1"), [("cardmarket", "501")])
+
+    def test_without_cardmarkets_list_a_japanese_card_keeps_its_products_there(self):
+        def repository(**products):
+            value = {"1": card({"ja": "ペブリット"}, thirdParty=products)}
+            return moss(3) + [series("Koke", [cards_set("Koke", "koke1", value, name={"ja": "コケ"})], asian=True, name={"ja": "コケ"})]
+
+        patch = mock.patch.dict(os.environ, {"KORTOPIA_PRODUCTS_FILE": self.web.url + "/products.json"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.web.paths["/products.json"] = pretend.product_list({10: {101: 901, 102: 901}})
+        self.source(repository(cardmarket=101))
+        self.assertEqual(self.cards(languages=("en", "ja")), [])
+        self.assertEqual(self.sources("ja/koke1-1"), [("cardmarket", "101")])
+        for kept in self.folder.glob("cardmarket-products*"):
+            kept.unlink()
+        del self.web.paths["/products.json"]
+        self.source(repository(cardmarket=102, tcgplayer=600))
+        problems = self.cards(languages=("en", "ja"), answer=False)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Cardmarket's list of products", problems[0])
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.sources("ja/koke1-1"), [("cardmarket", "101"), ("tcgplayer", "600")])
+
+
 class TooManyRefused(ImportCase):
     def setUp(self):
         super().setUp()

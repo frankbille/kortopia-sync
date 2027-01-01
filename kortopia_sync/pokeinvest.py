@@ -40,7 +40,7 @@ GRADES = {
     "ACE": ("ace", {g: g for g in _TO_10}),
 }
 
-NAME = re.compile(r"([^\[\]#]+?)((?:\s*\[[^\[\]#]+\])*)((?:\s*#\S+)+)")
+NAME = re.compile(r"([^\[\]()#]+?)((?:\s*(?:\[[^\[\]()#]+\]|\([^\[\]()#]+\)))*)((?:\s*#\S+)+)")  # in brackets of either kind: what sets the printing apart
 LANGUAGES = {"ja": "japanese", "zh-cn": "chinese", "zh-tw": "chinese", "ko": "korean"}  # the word in the name of the set. English sets have none
 SAYS_LITTLE = {"ex", "gx", "v", "vmax", "vstar", "lv", "x", "the", "of", "s", "energy", "card", "pokemon"}
 ID = re.compile(r"pi_\d+")
@@ -98,7 +98,7 @@ class Wanted(NamedTuple):
     name: str
     number: str
     versions: tuple  # all of the card's
-    sharing: tuple  # those with the same product, this one too
+    sharing: tuple  # those with the same product, this one too, and those whose product we don't know: it could be this one
 
 
 class Source:
@@ -138,7 +138,7 @@ def _listed(line: dict) -> Listed:
     numbers = set(re.findall(r"#(\S+)", match[3])) if match else ()
     if len(numbers) != 1:
         return Listed(id_, line["name"], None, "")
-    return Listed(id_, match[1], tuple(sorted(re.sub(r"[^a-z0-9]", "", p.lower()) for p in re.findall(r"\[([^\]]+)\]", match[2]))), *numbers)
+    return Listed(id_, match[1], tuple(sorted(re.sub(r"[^a-z0-9]", "", p.lower()) for p in re.findall(r"[\[(]([^\])]+)[\])]", match[2]))), *numbers)
 
 
 def _price(line: dict, today: datetime.date) -> tuple:
@@ -191,13 +191,14 @@ def printings(wanted: Wanted, version: str) -> set:
             return {(rest,)}
         reverse = [v for v in wanted.sharing if cardmarket.is_reverse(wanted.card, v, wanted.versions)]
         # A pattern that all reverse cards of a set have isn't mentioned. It is the reverse one if it is alone with the ordinary one in a product.
-        alone = reverse == [version] and len(wanted.sharing) > 1 and (rest == "set-logo" or cardmarket.FOILS.match(version))
+        pattern = cardmarket.FOILS.match(version)
+        alone = reverse == [version] and len(wanted.sharing) > 1 and (rest == "set-logo" or bool(pattern) and pattern.end() == len(version))  # and no stamp after it
         return {REVERSE} if not rest or kind != "reverse" or alone else set()
     if not rest:
         if kind == "holo":
             return {("holo",)} if "normal" in wanted.sharing else {PLAIN, ("holo",)}
         return {PLAIN} if kind == "normal" else set()
-    return {"1st-edition": {("1stedition",)}, "shadowless": {("shadowless",)},
+    return {"cosmos": {("cosmosholo",)} if kind == "holo" else set(), "1st-edition": {("1stedition",)}, "shadowless": {("shadowless",)},
             "shadowless-1st-edition": {("1stedition",), ("1stedition", "shadowless")}}.get(rest, set())
 
 

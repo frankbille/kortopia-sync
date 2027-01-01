@@ -129,7 +129,7 @@ class Graded:
                 continue
             # A price is only believed for as long as its newest sale isn't too old, and the card is the product that it was looked up by.
             if not wanted.get(key) or wanted[key].product != about["product"]:
-                about.update(prices={}, why=NOT_YET)
+                about.update(product="", id=None, prices={}, why=NOT_YET)  # so that it is a new one when it has a product again
             about["prices"] = {grade: price for grade, price in about["prices"].items() if not pokeinvest.is_old(price[1], self.today)}
         self._deliver(there)
         if not only_send_again:
@@ -146,7 +146,7 @@ class Graded:
             versions = tuple(line.get("versions") or ())
             for version, number in products.items():
                 if version in versions and number.isdecimal():
-                    sharing = tuple(v for v in versions if products.get(v) == number)
+                    sharing = tuple(v for v in versions if products.get(v, number) == number)
                     result[f"{line['id']}\t{version}"] = Wanted(line["id"], version, number, line.get("name") or "", str(line.get("number") or ""), versions, sharing)
         if not result:
             raise Problem("None of the server's cards says which product it is at TCGplayer, so nothing was looked up or changed. Run the import on the Mac")

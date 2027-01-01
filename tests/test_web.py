@@ -68,6 +68,14 @@ class Asking(unittest.TestCase):
         self.assertEqual(self.site().ask("/nothing").status, 404)
         self.assertEqual((len(self.web.requests), self.waits), (1, []))
 
+    def test_with_nothing_worth_asking_again_for_it_is_one_request(self):
+        for status in (503, 429):
+            with self.subTest(status):
+                self.web.requests.clear()
+                self.web.paths["/a"] = (status, {"Retry-After": "1"}, b"")
+                self.assertEqual(self.site(busy=(), patience=0).ask("/a").status, status)
+                self.assertEqual((len(self.web.requests), self.waits), (1, []))
+
     def test_cut_off_body_is_tried_again(self):
         self.web.paths["/a"] = in_turn((200, {"Content-Length": "9"}, b"all "), OK)
         self.assertEqual(self.site().ask("/a").data, b"all of it")
