@@ -531,6 +531,32 @@ class TakingAway(Job):
                 self.ok(52)
                 self.assertEqual({about["doubt"] for about in self.kept()["cards"].values()}, {0})
 
+    def test_a_source_that_is_well_again_is_asked_before_a_price_goes(self):
+        numbers = range(1, 15)
+        for n in numbers:  # two a day
+            self.cards(n)
+            if n % 2 == 0:
+                self.ok(n // 2)
+        self.source.cards.clear()
+        for day in range(8, 30):
+            self.run_job(day)
+        self.assertGreater(self.kept()["failures"], 15)
+        self.cards(*numbers)
+        for day in range(30, 45):
+            self.run_job(day)
+            self.assertEqual({self.price(n) for n in numbers}, {10000}, day)
+        self.ok(45)
+
+    def test_cards_in_doubt_wait_for_a_lookup_when_somebody_sells_one(self):
+        self.cards(1, 2, 3)
+        self.ok()
+        self.source.cards.clear()
+        self.fails("suddenly has nothing for 3", 7)
+        self.fails("suddenly has nothing for 3", 14)
+        self.server.graded = [line for line in self.server.graded if line[0] != ONE]
+        self.assertEqual(self.ok(15), [])
+        self.assertEqual([self.price(n) for n in (2, 3)], [10000] * 2)
+
     def test_a_source_that_has_lost_one_kind_of_version(self):
         numbers = range(1, 9)
         for n in numbers:

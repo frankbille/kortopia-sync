@@ -174,6 +174,8 @@ class Graded:
         if count > max(2, of * MOST_LOST) and not self.trust:
             self.problems.append(f"PokeInvest suddenly has nothing for {count:,} of the {of:,} cards that it had prices for. They stay as they are. If it goes on, the "
                                  "source has changed, and the program has to. If it is right after all, run the prices with --trust")
+            for about in doubtful.values():
+                about["doubt"] = 1  # so that none goes without a new lookup, when the source is well again
             return
         for about in doubtful.values():
             if about["doubt"] > 1 or self.trust:
