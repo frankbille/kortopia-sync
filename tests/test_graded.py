@@ -395,6 +395,12 @@ class TakingAway(Job):
         self.ok(30)
         self.assertEqual(self.price(), 10000)
 
+    def test_a_version_that_can_never_be_told_apart_costs_no_lookup(self):
+        self.card(1, versions=("normal-staff",))
+        self.have(1, "normal-staff")
+        self.assertEqual(self.ok(), [])
+        self.assertIn("can't be told from the others", self.text())
+
     def test_no_product_number_anywhere_changes_nothing(self):
         self.cards(1, 2)
         self.ok()

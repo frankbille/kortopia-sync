@@ -156,8 +156,8 @@ class Graded:
         new, again = [], []
         for key in sorted(grades):
             about = self.cards.get(key)
-            if not wanted.get(key):
-                continue
+            if not wanted.get(key) or not pokeinvest.printings(wanted[key], wanted[key].version):
+                continue  # A lookup would be wasted.
             if not about or about["product"] != wanted[key].product:
                 new.append(key)
             elif (self.today - datetime.date.fromisoformat(about["asked"])).days >= (RENEW_DAYS if about["prices"] else NOTHING_DAYS):
@@ -325,7 +325,8 @@ class Graded:
         for key in grades:
             about = self.cards.get(key)
             if not about or not about["prices"]:
-                why[NO_PRODUCT if not wanted.get(key) else about["why"] or NO_SALES if about else NOT_YET] += 1
+                why[NO_PRODUCT if not wanted.get(key) else pokeinvest.UNCLEAR if not pokeinvest.printings(wanted[key], wanted[key].version) else
+                    about["why"] or NO_SALES if about else NOT_YET] += 1
         exact = sum(grade in self.cards.get(key, {"prices": ()})["prices"] for key, some in grades.items() for grade in some)
         self.say(f"Graded cards: {len(grades) - sum(why.values()):,} of {len(grades):,} have prices, and {exact:,} of the {sum(map(len, grades.values())):,} grades that "
                  "somebody has." + (" Left out: " + ", ".join(f"{n:,} {text}" for text, n in why.most_common()) + "." if why else ""))

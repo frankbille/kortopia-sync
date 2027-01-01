@@ -1,6 +1,8 @@
 # Prices for graded cards
 
-Research for #9, done on 31 December 2026, all pages read that day. Nothing in the program changes. The owner chooses what happens next.
+Research for #9, done on 31 December 2026, all pages read that day.
+
+**The owner chose on 31 December 2026: PokeInvest with a free key**, number 2 below. It was built in #22. How it works is in [ARCHITECTURE.md](ARCHITECTURE.md#prices-for-graded-cards), and why in [DECISIONS.md](DECISIONS.md#prices-for-graded-cards). The rest of this page is as it was written before that.
 
 ## The recommendation
 

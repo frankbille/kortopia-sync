@@ -4,14 +4,14 @@ Fills the [Kortopia server](https://github.com/frankbille/kortopia-server) with 
 
 | | What it does | Where it runs | How often |
 |---|---|---|---|
-| `kortopia-sync prices` | Fetches Cardmarket's price file, keeps it, and delivers what the cards cost | In Coolify, in a container of 80 MB | Every day, by itself |
+| `kortopia-sync prices` | Fetches Cardmarket's price file, keeps it, and delivers what the cards cost. With a key, also prices for graded cards | In Coolify, in a container of 80 MB | Every day, by itself |
 | `kortopia-sync import` | Sets, cards, pictures and the scanner's fingerprints in English, Japanese and Chinese | On your Mac | By hand, when a new set is out |
 
 **This is only the program.** It holds no cards, prices or pictures, and none may ever be added. They belong to others.
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works, the price rules, and known pitfalls.
 - [docs/DECISIONS.md](docs/DECISIONS.md): what was chosen and why, and other sources of pictures to choose from.
-- [docs/graded-prices.md](docs/graded-prices.md): research for #9, where prices for graded cards can come from. Nothing decided yet.
+- [docs/graded-prices.md](docs/graded-prices.md): research for #9, where prices for graded cards can come from. PokeInvest is chosen.
 - [docs/simplified-chinese.md](docs/simplified-chinese.md): research for #17, why PTCG-CHS-Datasets isn't used, and what to know about those cards.
 
 Start with the import. The prices need to know the cards.
@@ -180,6 +180,18 @@ What tells you nothing: Coolify itself being down. And Coolify turns a task off 
 
 To stay on one version, set `KORTOPIA_SYNC_VERSION` to a tag such as `sha-0123456789ab`.
 
+### Prices for graded cards
+
+They come from [PokeInvest](https://www.pokeinvest.io/developers), and are only fetched when there is a key for it. Turn it on when people have an app that shows them: PokeInvest's terms ask for the words "Prices by PokeInvest" with a link beside them.
+
+1. The server must be new enough, and the import run once with this version, so that the cards have their product numbers at TCGplayer. Every phone then fetches the changed cards once, 0.6 MB.
+2. Get a free key, 500 lookups a month, on PokeInvest's page.
+3. In Coolify, paste the new [docker-compose.coolify.yml](docker-compose.coolify.yml) if yours doesn't have `KORTOPIA_POKEINVEST_KEY`. Then put the key in that **environment variable**, and deploy.
+4. **Execute now** on Prices. The lines that begin with "Graded cards" say how many were looked up, how many have a price, and why the others don't.
+
+To turn it off, take the key away. The prices that are on the server stay.
+It uses 450 lookups a month at the most. A card is looked up when somebody gets it, and then once a week, so that is enough for about 100 graded cards. With more, each is renewed less often.
+
 ### Update by itself
 
 When a change reaches `main`, the tests have passed and the image is published, the last job in [build.yml](.github/workflows/build.yml) asks Coolify to fetch `latest`. Until it is set up, the job only says that it isn't.
@@ -199,6 +211,7 @@ An update stops a price run that is going on. That does no harm: the next one de
 |---|---|---|---|
 | `KORTOPIA_SERVER` | both | none | The server's address. It must be https, except for a server on the same machine |
 | `KORTOPIA_SYNC_KEY` | both | the keychain on a Mac | A sync key of the server. Never give it as an argument, or write it in a file here |
+| `KORTOPIA_POKEINVEST_KEY` | prices | none | The key for PokeInvest. Without it, there are no prices for graded cards, and all else is the same |
 | `KORTOPIA_LANGUAGES` | import | `en,ja,zh-tw,zh-cn` | Which languages to import |
 | `KORTOPIA_COLLECTED` | import | none | The folder with [cards that you collect by hand](#cards-that-you-collect-by-hand) |
 | `KORTOPIA_FOLDER` | both | `/data` in the image, `~/Library/Application Support/kortopia-sync` on a Mac | What is kept |
