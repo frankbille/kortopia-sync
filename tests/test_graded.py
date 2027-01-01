@@ -13,7 +13,7 @@ from unittest import mock
 
 from kortopia_sync import __main__, graded, pokeinvest
 from kortopia_sync.problem import Problem
-from kortopia_sync.server import Server
+from kortopia_sync.server import Server, TooManyRefused
 
 from .pretend import KEY, PretendServer, PretendSource, PretendWeb, price_file, sold
 
@@ -330,6 +330,45 @@ class Nonsense(Job):
         self.assertEqual(self.ok(8), ["pi_4"])
         self.fails("can't be used", 14)
 
+    def test_a_card_that_the_source_cannot_answer_for_does_not_stop_the_others(self):
+        self.cards(4)
+        self.ok()
+        self.cards(1, 2, 3)
+        self.source.instead["501"] = None
+        self.fails("No connection", 7)
+        self.assertEqual(self.asked, ["501"])
+        self.fails("No connection", 8)
+        self.assertEqual(self.asked, ["502", "503", "pi_4", "501"])
+
+    def test_many_new_cards_that_never_work_come_last_the_second_time(self):
+        self.cards(30)
+        self.ok()
+        bad = range(1, 23)
+        self.cards(*bad)
+        self.source.instead.update({str(500 + n): (500, {}, b"") for n in bad})
+        for day in range(1, 31):
+            self.run_job(day)
+        self.assertGreater(self.source.asked.count("pi_30"), 1)
+
+    def test_a_bad_answer_for_three_versions_is_one_lookup_and_one_fault(self):
+        versions = ("normal", "reverse", "normal-1st-edition")
+        self.card(1, versions=versions)
+        for version in versions:
+            self.have(1, version)
+        self.cards(2)
+        self.source.instead["501"] = (500, {}, b"")
+        self.fails("can't be used")
+        self.assertEqual(self.asked, ["501", "502"])
+
+    def test_a_new_card_does_not_wait_when_its_number_is_corrected(self):
+        self.cards(1)
+        self.source.instead["501"] = (500, {}, b"")
+        self.fails("can't be used")
+        self.assertEqual(self.ok(1), [])
+        self.card(1, product="777")
+        self.source.card("pi_1", "Pebblit #1", "777", sold())
+        self.assertEqual(self.ok(1), ["777"])
+
     def test_a_wrong_key_says_what_to_do_and_stops(self):
         self.cards(1, 2, 3)
         self.fails("KORTOPIA_POKEINVEST_KEY", key="pk_wrong")
@@ -437,10 +476,74 @@ class TakingAway(Job):
         self.ok()
         for n in (1, 2, 3):
             self.card(n, product="")
-        self.fails("have no product number any more", 1)
+        self.fails("have another product number than before, or none", 1)
         self.assertEqual([self.price(n) for n in (1, 2, 3, 4)], [10000] * 4)
         self.ok(1, trust=True)
         self.assertEqual([self.price(n) for n in (1, 2, 3, 4)], [None] * 3 + [10000])
+
+    def test_many_with_another_product_keep_their_prices(self):
+        for name, options in (("another number", {"product": "900"}), ("shared with one more", {"versions": ("normal", "reverse")})):
+            with self.subTest(name):
+                self.setUp()
+                self.cards(1, 2, 3, 4)
+                self.ok()
+                for n in (1, 2, 3, 4):
+                    self.card(n, **options)
+                self.fails("4 of the 4 cards with prices have another product number", 1)
+                self.assertEqual((self.asked, [self.price(n) for n in (1, 2, 3, 4)]), ([], [10000] * 4))
+                self.ok(2, trust=True)
+                self.assertEqual([self.price(n) for n in (1, 2, 3, 4)], [None] * 4)
+
+    def test_a_source_that_has_nothing_at_all_takes_no_prices_away(self):
+        numbers = range(1, 21)
+
+        def gone():
+            self.source.cards.clear()
+
+        def empty():
+            for card in self.source.cards.values():
+                card["graded"] = []
+
+        def other_names():
+            for card in self.source.cards.values():
+                card["set_name"] = "Japanese"
+
+        for name, broken in (("no cards", gone), ("no prices", empty), ("other names", other_names)):
+            with self.subTest(name):
+                self.setUp()
+                self.cards(*numbers)
+                self.ok()
+                broken()
+                self.fails("suddenly has nothing for 3 cards in a row", 7)
+                for day in range(8, 45):
+                    self.run_job(day)
+                    self.assertEqual(self.kept()["failures"], day - 6)
+                    self.assertLessEqual(len(self.asked), 2)
+                self.assertEqual({self.price(n) for n in numbers}, {10000})
+                self.source.cards.clear()
+                self.cards(*numbers)
+                self.ok(45)
+                self.assertEqual(self.kept()["nothing"], [])
+
+    def test_when_it_is_right_that_many_have_no_price(self):
+        self.cards(1, 2, 3)
+        self.ok()
+        self.source.cards.clear()
+        self.fails("run the prices with --trust", 7)
+        self.ok(7, trust=True)
+        self.assertEqual([self.price(n) for n in (1, 2, 3)], [None] * 3)
+
+    def test_a_server_from_a_backup_and_a_card_without_a_product(self):
+        self.cards(1)
+        self.ok()
+        before = {day: dict(lines) for day, lines in self.server.graded_prices.items()}
+        self.card(1, product="")
+        self.card(2)
+        self.ok(1)
+        self.server.graded_prices = before
+        self.assertEqual(self.price(), 10000)
+        self.ok(2, again=True)
+        self.assertIsNone(self.price())
 
     def test_another_version_in_the_same_product(self):
         self.card(1, versions=("normal", "reverse-cosmos"))
@@ -559,6 +662,25 @@ class Around(Job):
         problems = self.fails("The server didn't take 1 of the prices", 7)
         self.assertNotIn("moss1", "".join(problems) + self.text())
         self.assertIsNone(self.price(grade="9"))
+
+    def test_a_refused_line_does_not_keep_an_old_price_on_the_server(self):
+        self.cards(1, 2)
+        self.ok()
+        self.cards(3)
+        self.card(1, product="")
+        self.card(2, product="")
+        self.server.refuse.add((card_id(2), "normal", "psa", "10"))
+        self.fails("The server didn't take 1 of the prices", 1)
+        self.assertIsNone(self.price(1))
+
+    def test_a_server_that_does_not_say_what_it_refused(self):
+        self.cards(1)
+        refusal = TooManyRefused("nothing", [], 1)
+        with mock.patch.object(Server, "deliver_graded_prices", side_effect=refusal) as deliver:
+            self.fails("The server didn't take 1 of the prices (no reason given)")
+        self.assertEqual(deliver.call_count, 1)
+        self.ok(1)
+        self.assertEqual(self.price(), 10000)
 
     def test_a_folder_that_cannot_be_written_is_a_problem(self):
         self.cards(1)

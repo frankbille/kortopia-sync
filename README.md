@@ -228,7 +228,7 @@ kortopia-sync prices --again 2030-06-01 2030-06-15    # from one day to another
 
 Mostly you don't have to. When a card's references or the rules have changed, the daily job works all kept days out again by itself, newest first, and new cards get prices for the earlier days too.
 `--again` also sends all prices for graded cards once more, without looking anything up.
-`--trust` delivers although much less is there than the time before, and takes prices for graded cards away although many cards lost their product number. Use it only when you have seen why. All can be tried first with `--dry-run`.
+`--trust` delivers although much less is there than the time before, and takes prices for graded cards away although it looks like a mistake. Use it only when you have seen why. All can be tried first with `--dry-run`.
 
 In Coolify, write such a command in the service's **Terminal**.
 

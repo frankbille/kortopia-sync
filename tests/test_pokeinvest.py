@@ -208,7 +208,10 @@ class Matching(unittest.TestCase):
                 self.gets("pi_1", found, wanted) if same else self.fails(OTHER_CARD, found, wanted)
 
     def test_a_printing_outside_the_brackets(self):
-        self.fails(UNCLEAR, there("Pebblit 1st Edition #12"), ours())
+        for words in ("1st Edition", "1st Ed", "Reverse", "Staff", "Prerelease", "Jumbo", "Master Ball Pattern", "Pok\u00e9 Ball Foil"):
+            with self.subTest(words):
+                self.fails(UNCLEAR, there(f"Pebblit {words} #12"), ours())
+        self.gets("pi_1", there("Master Ball #12"), ours(name="Master Ball"))
 
     def test_japanese_names_are_not_compared(self):
         self.gets("pi_1", there("Pebblit #12", set_name="Pokemon Japanese Moss Hollow"), ours(card="ja/moss1-12", name="ペブリット"))
