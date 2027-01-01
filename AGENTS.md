@@ -78,7 +78,7 @@ Start the next issue when the previous one is merged or waits for the owner, fro
 3. there is no data in it;
 4. it is not one of those that wait for the owner, below.
 
-Then `gh pr merge <number> --squash --match-head-commit <sha>`. `main` is protected: a red check is never worked around.
+Then `kortopia-gh pr merge <number> --squash --match-head-commit <sha>`. `main` is protected: a red check is never worked around.
 If something breaks after all, revert that pull request with a new one before anything else is merged.
 
 **These wait for the owner.** Finish the pull request, give it the label `needs-owner`, say in a comment what there is to decide, and go on with
@@ -105,7 +105,8 @@ The result of every piece of work is a pull request to `main`, tested and ready 
   `+kortopia-agent[bot]@users.noreply.github.com`. The owner's own commits use `github@frankbille.dk`. The computer's global git email must still never end up here.
   If the email is wrong: stop and say so, don't set another.
 - On the owner's Mac, use `kortopia-gh` instead of `gh` for everything that writes to GitHub: pull requests, comments, labels, issues, merging. It takes the same arguments.
-  If it fails, stop and say so; don't fall back to `gh`. The bot can't do two things, and the owner's login (`gh`) does them: cards on the project board, and uploading pictures (`--attach`).
+  If it fails, stop and say so; don't fall back to `gh`. The bot can't do two things, and the owner's login (`gh`) does them: cards on the project board, and pictures.
+  Open the pull request with `kortopia-gh`, then add pictures with the owner's login, `gh pr edit <number> --attach <file>`, so that the pull request still belongs to the bot.
 - Commit along the way, in sensible steps. Never commit or push to `main` directly. (The first version was, once, because the owner said so.)
 - Never use `git push --mirror` or `--all`: local tool checkpoints (`refs/orca/`) hold the other email.
 - The GitHub repo is public. Never commit passwords, tokens, keys, addresses of the owner's servers or personal data either. What was committed once stays in the history.
