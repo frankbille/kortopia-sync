@@ -74,7 +74,8 @@ Start the next issue when the previous one is merged or waits for the owner, fro
 **Before merging**, the orchestrator checks that:
 
 1. the pull request comes from a branch in this repo that its own session made, never from a fork, and does what the issue asks and nothing else;
-2. it is marked ready, all checks pass on the latest commit, and the description says what was tested for real;
+2. it is marked ready, all checks pass on the latest commit, and the description says what was tested for real,
+   and the ELI5 is clear by itself and matches what was built;
 3. there is no data in it;
 4. it is not one of those that wait for the owner, below.
 
@@ -95,6 +96,9 @@ the next issue. **A pull request with that label is never merged by the orchestr
 
 The result of every piece of work is a pull request to `main`, tested and ready to review. Put `Closes #<issue>` in the description.
 
+- **The first section is `## ELI5`**, in issues too: at most three sentences and 50 words, so that somebody who has never seen the code knows what it is about.
+  Say what one notices today and what is different afterwards. If nobody notices anything, say that, and why it is done anyway. Simple words, but not childish,
+  and no technical words or names from the code. Write it last, and change it when the work changes. The rest may be technical.
 - **Describe the change itself**: what is different, and what was and wasn't tested. Don't justify or defend decisions; the owner takes that up in the session if they disagree.
 - Say it clearly when prices or versions change: how many, on which cards (ids are enough), and what a portfolio will show. Also when something has to be done by hand in Coolify or on the Mac.
 - **How the owner wants text**: short sentences and common words, the main point first, no em-dashes, and no lists of changed files or tests.
