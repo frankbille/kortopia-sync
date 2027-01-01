@@ -78,7 +78,7 @@ def cards(more=False, moss2=(), japanese=201):
     `japanese` is the product that it gives the Japanese card."""
     product = lambda n, graded=None: {"thirdParty": {"cardmarket": n, **({"tcgplayer": graded} if graded else {})}}
     moss = {"1": repository.card("Pebblit", variants=[{"type": "normal", **product(101, 501)}, {"type": "reverse", **product(101, 501)}]),
-            "2": repository.card("Fernling", variants=[{"type": "holo", **product(102, 502)}, {"type": "holo", "stamp": ["staff"], **product(102)}])}
+            "2": repository.card("Fernling", variants=[{"type": "holo", **product(102, 502)}, {"type": "holo", "stamp": ["staff"], **product(102, 503)}])}
     if more:
         moss["3"] = repository.card("Mossback", variants=[{"type": "normal", **product(103)}])
     both = lambda name: {"ja": name + "リ", "zh-tw": name + "貝"}
@@ -151,7 +151,7 @@ def graded_cards():
     source.card("pi_2", "Pebblit [Reverse Holo] #1", "501", pretend.sold("CGC", "Pristine 10", 300))
     source.card("pi_3", "Fernling #2", "502", pretend.sold("CGC", "9.5"), pretend.sold("PSA", "10", sales=2), pretend.sold("PSA", "9", ago=400))
     source.card("pi_4", "Pebb #1", "601", pretend.sold("PSA", "9", 20), set_name="Pokemon Japanese Moss")
-    sync("prices", says=["4 of 4 that were due are looked up, with 4 lookups", "sent 4 prices", "3 of 5 have prices", "1 have no product number", "1 have too few", "OK"],
+    sync("prices", says=["4 of 4 that were due are looked up, with 4 lookups", "sent 4 prices", "3 of 5 have prices", "1 are a version that can't be told", "1 have too few", "OK"],
          settings=settings)
     expected = {("en/moss1-1", "normal", "psa", "10"): (15000, today), ("en/moss1-1", "normal", "psa", "9"): (4250, today),
                 ("en/moss1-1", "reverse", "cgc", "pristine-10"): (30000, today), ("ja/H1-001", "normal", "psa", "9"): (2000, today)}
