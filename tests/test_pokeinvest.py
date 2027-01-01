@@ -282,6 +282,8 @@ class Matching(unittest.TestCase):
                 self.gets("pi_1", there("Pebblit #12"), ours(version))
                 self.fails(UNCLEAR, there("Pebblit #12"), ours(version, versions=("holo", version)))
                 self.fails(UNCLEAR, there("Pebblit #12"), ours(version + "-staff"))
+                for other in ("Gold", "Rainbow", "Secret", "Reverse Holo"):
+                    self.fails(UNCLEAR, there("Pebblit #12", f"Pebblit [{other}] #12"), ours(version))
         self.fails(UNCLEAR, there("Pebblit #12"), ours("holo-cosmos"))  # a card that should have an ordinary version too
 
     def test_a_name_that_cannot_be_read(self):

@@ -152,12 +152,12 @@ The server says which cards somebody has graded, [PokeInvest](https://www.pokein
 | `holo` | Nothing, or Holo. Only Holo if `normal` has the same product |
 | `reverse`, and a pattern or the set's logo if it is the only reverse one in that product | Reverse Holo |
 | `reverse-pokeball`, `reverse-masterball`, `holo-cosmos` | Poke Ball, Master Ball, Cosmos Holo |
-| `holo-rainbow`, `holo-gold`, if it is the card's only version | Nothing, or Holo |
+| `holo-rainbow`, `holo-gold`, if it is the card's only version | Nothing, or Holo, and no other printing is listed |
 | `normal-1st-edition`, `holo-1st-edition`, with `shadowless` too | 1st Edition |
 | `normal-shadowless`, `holo-shadowless` | Shadowless |
 | Anything else, such as stamps | Not known, so it isn't looked up |
 
-Every other version of ours that has the same product, or none that we know, must also be listed by itself, and under something else. Otherwise its sales could be among those of this one. A ball pattern needs no others to be listed, as nothing else is called that. A printing that is named outside the brackets, as in `Pebblit 1st Edition #7`, is never used.
+Every other version of ours that has the same product, or none that we know, must also be listed by itself, and under something else. Otherwise its sales could be among those of this one. A ball pattern only needs that of other versions with the same ball, such as a stamped one, as nothing else is called that. A printing that is named outside the brackets, as in `Pebblit 1st Edition #7`, is never used.
 If ours is another than the one in the answer, a second lookup by PokeInvest's own id gets it. That id is remembered, so the next time takes one.
 
 **Which grade.** `GRADES` in `pokeinvest.py`, one company at a time. Left out: CGC 9.5, BGS 10, Authentic and companies that the server doesn't know. [DECISIONS.md](DECISIONS.md#prices-for-graded-cards) says why.
@@ -177,7 +177,7 @@ If ours is another than the one in the answer, a second lookup by PokeInvest's o
 again. For each grade that somebody has and that has no price, the server is told so once, as it may still have an old one. What can then not be taken away is an old price for a grade that nobody has now, or for a card without a product.
 
 **Taking away.** A grade that is gone goes at once. If all of a card's prices are gone, they stay until the next lookup says the same, a week later: the source may have a fault. A card whose product number is another one or gone loses its prices at once, as they were of something else.
-The same goes when other versions have come to share its product.
+The same goes when other versions that its sales could be mixed with have come to share its product.
 If that happens to more than a tenth of the cards with prices on one day, and more than 2, their prices stay and the run fails: an older version of the import may have been run.
 The same limit goes for cards that the source suddenly has nothing for: with more, all of them stay and the run fails until it has something again, as it is likelier that the source has changed. No price goes before a new lookup after that. In both cases `--trust` takes the prices away after all: in the second case those of the cards that are in doubt so far. If no card on the server has a number, nothing is changed.
 

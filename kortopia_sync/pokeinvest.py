@@ -50,6 +50,7 @@ ID = re.compile(r"pi_\d+")
 MOST = 20_000_000  # dollars
 
 BALLS = ("pokeball", "masterball")
+SECRET = ("holo-rainbow", "holo-gold")
 PLAIN = ()
 REVERSE = ("reverseholo",)
 
@@ -186,6 +187,8 @@ def match(answer: Answer, wanted: Wanted) -> str:
     fits = [one for one in answer.listed if one.printing in printings(wanted, wanted.version)]
     if len(fits) != 1 or not _same_number(wanted.number, fits[0].number) or not can_be_told(wanted):
         raise NoMatch(UNCLEAR)
+    if wanted.version in SECRET and len(answer.listed) > 1:  # Then the one that isn't called anything may be an ordinary card.
+        raise NoMatch(UNCLEAR)
     # Without a line of their own, sales of our other versions could be among those of this one.
     if not all(any(one.printing in printings(wanted, other) for one in answer.listed) for other in siblings(wanted)):
         raise NoMatch(UNCLEAR)
@@ -220,7 +223,7 @@ def printings(wanted: Wanted, version: str) -> set:
         if kind == "holo":
             return {("holo",)} if "normal" in wanted.sharing else {PLAIN, ("holo",)}
         return {PLAIN} if kind == "normal" else set()
-    if kind == "holo" and rest in ("rainbow", "gold") and wanted.versions == (version,):
+    if version in SECRET and wanted.versions == (version,):
         return {PLAIN, ("holo",)}  # A secret card has a number of its own and is always so. It isn't mentioned.
     return {"cosmos": {("cosmosholo",)} if kind == "holo" else set(), "1st-edition": {("1stedition",)}, "shadowless": {("shadowless",)},
             "shadowless-1st-edition": {("1stedition",), ("1stedition", "shadowless")}}.get(rest, set())
