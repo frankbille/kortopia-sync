@@ -7,7 +7,7 @@ import threading
 import time
 import urllib.parse
 from email.utils import parsedate_to_datetime
-from typing import NamedTuple, Optional
+from typing import Iterable, NamedTuple, Optional
 
 from .problem import Problem
 
@@ -30,11 +30,12 @@ class Site:
     """One web address with a few connections that are kept open. Threads can share it."""
 
     def __init__(self, address: str, pause: float = 0, patience: float = 300, headers: Optional[dict] = None,
-                 attempts: int = 8, timeout: float = 60):
+                 attempts: int = 8, timeout: float = 60, busy: Iterable[int] = BUSY):
         parts = urllib.parse.urlsplit(address)
         self.address, self.host, self.path = address, parts.hostname, parts.path.rstrip("/")
         self.secure, self.port = parts.scheme == "https", parts.port
         self.pause, self.patience, self.attempts, self.timeout = pause, patience, attempts, timeout
+        self.busy = frozenset(busy)  # the answers that are worth asking again for. With none and no patience, each `ask` is exactly one request
         self.headers = {"User-Agent": USER_AGENT, **(headers or {})}
         self.sent = self.received = self.requests = 0
         self._own = threading.local()
@@ -64,7 +65,7 @@ class Site:
                 if time.monotonic() - lost_since + wait > self.patience:
                     raise Refused(f"No connection to {self.host} ({_reason(e)})") from None
             else:
-                if answer.status not in BUSY:
+                if answer.status not in self.busy:
                     return answer
                 busy += 1
                 asked = _retry_after(answer.headers.get("Retry-After"))

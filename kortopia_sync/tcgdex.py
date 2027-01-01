@@ -19,7 +19,7 @@ REPOSITORY = "https://codeload.github.com/tcgdex/cards-database/tar.gz/refs/head
 ASIAN = {"ja", "ko", "zh-tw", "zh-cn", "id", "th"}
 DIGITAL = "tcgp"  # a game on a phone, not cards
 OTHER_SIZE = {"jumbo"}
-PRODUCT = re.compile(r"cardmarket\W+(\d+)")
+PRODUCT = re.compile(r"(cardmarket|tcgplayer)\W+(\d+)")
 MOST_BROKEN = 0.01  # the part of the files that may be unreadable before everything is taken for broken
 
 # These print a code and a number ("SVP EN 045", "SWSH045") instead of "045/198".
@@ -62,7 +62,7 @@ class Catalog(NamedTuple):
     broken: list  # ids of what couldn't be read. It is there, so it hasn't disappeared
     left_out: dict  # why -> how many cards
     version: str
-    english: frozenset = frozenset()  # the products of English cards, whichever languages were asked for
+    english: frozenset = frozenset()  # Cardmarket's products of English cards, whichever languages were asked for
     listed: dict = {}  # set id -> [(`SetLine`, TCGdex's id of the series)] of those without cards. Some ids are there twice
 
 
@@ -88,7 +88,7 @@ def fetch(folder: Path, dry_run: bool, address: str = REPOSITORY, say=print) -> 
 def read(data: bytes, languages: list) -> Catalog:
     wanted = {("data-asia" if language in ASIAN else "data") for language in languages}
     texts, version = _unpack(data, wanted | {"data"})
-    english = frozenset(int(number) for path, text in texts.items() if path.startswith("data/") for number in PRODUCT.findall(text))
+    english = frozenset(int(number) for path, text in texts.items() if path.startswith("data/") for shop, number in PRODUCT.findall(text) if shop == "cardmarket")
     texts = {path: text for path, text in texts.items() if path.split("/")[0] in wanted}
     broken_files, objects = [], {}
     for path, text in texts.items():
@@ -170,10 +170,10 @@ def _language(language: str, objects: dict, broken_files: dict, result: Catalog)
         for position, number in enumerate(sorted(numbers, key=order), 1):
             if number in cards:
                 lines.append(_card_line(language, line, number, cards[number], numbers, position, sets))
+    _drop_shared_products(lines, {product for path, text in broken_files.items() if path.startswith(top) for product in PRODUCT.findall(text)},
+                          {"tcgplayer"} if language == "en" else {"cardmarket", "tcgplayer"})
     if language == "en":
         _mark_reprints(lines, sets)
-    else:
-        _drop_shared_products(lines, {number for text in broken_files.values() for number in PRODUCT.findall(text)})
     result.cards.extend(lines)
 
 
@@ -217,7 +217,9 @@ def _card_line(language: str, set_line: dict, number: str, card: dict, siblings:
             "versions": printings.versions(found), "illustrator": ILLUSTRATORS.get(id_, card.get("illustrator")),
             "rarity": card.get("rarity") if card.get("rarity") != "None" else None, "category": card.get("category"),
             "references": [{"source": "cardmarket", "id": str(r.product), "version": r.version}
-                           for r in printings.references(id_, card.get("rarity"), found, printings.product(card))],
+                           for r in printings.references(id_, card.get("rarity"), found, printings.product(card))]
+            + [{"source": "tcgplayer", "id": str(r.product), "version": r.version}
+               for r in printings.tcgplayer_references(id_, found, printings.product(card, "tcgplayer"))],
             "extra": {name: card[name] for name in EXTRA if card.get(name) not in (None, [], "")},
         }
         if language == "en":
@@ -263,20 +265,21 @@ def printed(card_id: str, number: str, official: Optional[int], siblings: dict, 
     return None
 
 
-def _drop_shared_products(lines: list, unreadable: set) -> None:
-    """Different cards with one product are mistakes at TCGdex, and nobody knows whose it is. In English it is mostly on purpose: Cardmarket has
-    one product for the holo and the ordinary print of a card in Jungle, and the app shows its price on both. `unreadable` are the products in files that
-    can't be read: those cards count as well."""
+def _drop_shared_products(lines: list, unreadable: set, shops: set) -> None:
+    """Different cards with one product are mistakes at TCGdex, and nobody knows whose it is. In English it is mostly on purpose at Cardmarket, which has
+    one product for the holo and the ordinary print of a card in Jungle, and the app shows its price on both: so English only has TCGplayer in `shops`.
+    `unreadable` are the (shop, product) in files that can't be read: those cards count as well."""
     cards = collections.defaultdict(set)
     for line in lines:
         for r in line.get("references", []):
-            cards[r["id"]].add(line["id"])
-    for number in unreadable:
-        cards[number].update(("", "somebody else"))
+            cards[r["source"], r["id"]].add(line["id"])
+    for product in unreadable:
+        cards[product].update(("", "somebody else"))
     for line in lines:
-        if any(len(cards[r["id"]]) > 1 for r in line.get("references", [])):
-            line["references"] = [r for r in line["references"] if len(cards[r["id"]]) == 1]
-            if not line["references"]:
+        kept = [r for r in line.get("references", []) if r["source"] not in shops or len(cards[r["source"], r["id"]]) == 1]
+        if len(kept) < len(line.get("references", [])):
+            line["references"] = kept
+            if not kept:
                 del line["references"]
 
 

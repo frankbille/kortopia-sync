@@ -62,6 +62,21 @@ def read(data: bytes) -> dict:
     return products
 
 
+def _at_cardmarket(card: dict) -> list:
+    return [r for r in card.get("references") or [] if r["source"] == "cardmarket"]
+
+
+def is_doubtful(card: dict) -> bool:
+    """Whether its products at Cardmarket could be another language's."""
+    return card["id"].startswith(LANGUAGE + "/") and bool(_at_cardmarket(card))
+
+
+def with_references(card: dict, references: list) -> dict:
+    """The card with these at Cardmarket, and those it has elsewhere."""
+    references = references + [r for r in card.get("references") or [] if r["source"] != "cardmarket"]
+    return {k: v for k, v in {**card, "references": references}.items() if k != "references" or v}
+
+
 def without_other_languages(cards: list, products: dict, english: frozenset) -> tuple:
     """The cards without the references to products of another language, and what there is to say about it. `english` are the products that English cards have."""
     has = collections.defaultdict(collections.Counter)  # expansion -> its cards, and how many products each has
@@ -71,8 +86,7 @@ def without_other_languages(cards: list, products: dict, english: frozenset) -> 
     # Some English cards have a product of another language by mistake, so a few don't make an expansion English.
     in_english = {e for e, n in count.items() if n >= sum(has[e].values()) * MOSTLY}
 
-    ours = [(card, [(r, products.get(int(r["id"]))) for r in card["references"]])
-            for card in cards if card["id"].startswith(LANGUAGE + "/") and card.get("references")]
+    ours = [(card, [(r, products.get(int(r["id"]))) for r in _at_cardmarket(card)]) for card in cards if is_doubtful(card)]
     sets = collections.defaultdict(lambda: collections.defaultdict(set))  # set -> expansion -> ids of its cards
     numbers = collections.defaultdict(set)  # (set, expansion) -> products
     for card, references in ours:
@@ -117,7 +131,7 @@ def without_other_languages(cards: list, products: dict, english: frozenset) -> 
             if card["id"] not in why[card["set"], reason]:
                 why[card["set"], reason].append(card["id"])
         if len(good) < len(references):
-            left[card["id"]] = {k: v for k, v in {**card, "references": good}.items() if k != "references" or v}
+            left[card["id"]] = with_references(card, good)
     notes = [f"{set_}: TCGdex gives {len(ids):,} cards {reason}. They get no price from those until TCGdex is right. The first is {ids[0]}"
              for (set_, reason), ids in why.items()]
     return [left.get(card["id"], card) for card in cards], notes

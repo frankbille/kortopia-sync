@@ -4,6 +4,8 @@
 !kortopia_sync/__main__.py
 !kortopia_sync/cardmarket.py
 !kortopia_sync/files.py
+!kortopia_sync/graded.py
+!kortopia_sync/pokeinvest.py
 !kortopia_sync/prices.py
 !kortopia_sync/problem.py
 !kortopia_sync/server.py

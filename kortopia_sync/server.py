@@ -72,6 +72,14 @@ class Server:
     def deliver_prices(self, source: str, currency: str, day: str, lines: Iterable[dict]) -> Delivery:
         return self._deliver("/ingest/prices", lines, {"source": source, "currency": currency, "day": day})
 
+    def graded_cards(self) -> Optional[Iterator[dict]]:
+        """Which graded cards somebody has: card, version, company and grade. None if the server is from before there were prices for them."""
+        answer = self.site.ask("/ingest/graded-cards", {"Accept-Encoding": "gzip"})
+        return None if answer.status == 404 else _lines(answer)
+
+    def deliver_graded_prices(self, source: str, currency: str, day: str, lines: Iterable[dict]) -> Delivery:
+        return self._deliver("/ingest/graded-prices", lines, {"source": source, "currency": currency, "day": day})
+
     def deliver_images(self, files: list[tuple]) -> Delivery:
         """`files` are (size, card, content), at most 200 and 64 MB."""
         boundary = uuid.uuid4().hex
@@ -86,17 +94,7 @@ class Server:
         answer = self.site.ask(path, {"Accept-Encoding": "gzip"})
         if answer.status == 404 and not_found:
             raise not_found
-        if answer.status != 200:
-            raise _refusal(answer)
-        # Unpacked as it is read: all cards together are 20 MB of text.
-        raw = io.BytesIO(answer.data)
-        try:
-            with (gzip.open(raw) if answer.headers.get("Content-Encoding") == "gzip" else raw) as lines:
-                for line in lines:
-                    if line.strip():
-                        yield json.loads(line)
-        except (EOFError, ValueError, OSError, zlib.error):
-            raise Problem("The server's list was cut off or isn't what it should be") from None
+        yield from _lines(answer)
 
     def _deliver(self, path: str, lines: Iterable[dict], query: dict, not_found: Optional[Problem] = None) -> Delivery:
         packed = io.BytesIO()
@@ -119,6 +117,20 @@ class Server:
                 raise TooManyRefused(text, result.get("refused", []), result.get("refusedCount", 0))
             raise Problem(text)
         return Delivery(*(result.get(name, 0) for name in ("added", "changed", "unchanged", "removed")), result.get("refused", []), result.get("refusedCount", 0))
+
+
+def _lines(answer) -> Iterator[dict]:
+    if answer.status != 200:
+        raise _refusal(answer)
+    # Unpacked as it is read: all cards together are 20 MB of text.
+    raw = io.BytesIO(answer.data)
+    try:
+        with (gzip.open(raw) if answer.headers.get("Content-Encoding") == "gzip" else raw) as lines:
+            for line in lines:
+                if line.strip():
+                    yield json.loads(line)
+    except (EOFError, ValueError, OSError, zlib.error):
+        raise Problem("The server's list was cut off or isn't what it should be") from None
 
 
 def _json(data: bytes) -> dict:
