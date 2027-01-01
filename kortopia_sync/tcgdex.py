@@ -19,6 +19,7 @@ REPOSITORY = "https://codeload.github.com/tcgdex/cards-database/tar.gz/refs/head
 ASIAN = {"ja", "ko", "zh-tw", "zh-cn", "id", "th"}
 DIGITAL = "tcgp"  # a game on a phone, not cards
 OTHER_SIZE = {"jumbo"}
+PRODUCT = re.compile(r"cardmarket\W+(\d+)")
 MOST_BROKEN = 0.01  # the part of the files that may be unreadable before everything is taken for broken
 
 # These print a code and a number ("SVP EN 045", "SWSH045") instead of "045/198".
@@ -61,6 +62,7 @@ class Catalog(NamedTuple):
     broken: list  # ids of what couldn't be read. It is there, so it hasn't disappeared
     left_out: dict  # why -> how many cards
     version: str
+    english: frozenset = frozenset()  # the products of English cards, whichever languages were asked for
     listed: dict = {}  # set id -> [(`SetLine`, TCGdex's id of the series)] of those without cards. Some ids are there twice
 
 
@@ -85,7 +87,9 @@ def fetch(folder: Path, dry_run: bool, address: str = REPOSITORY, say=print) -> 
 
 def read(data: bytes, languages: list) -> Catalog:
     wanted = {("data-asia" if language in ASIAN else "data") for language in languages}
-    texts, version = _unpack(data, wanted)
+    texts, version = _unpack(data, wanted | {"data"})
+    english = frozenset(int(number) for path, text in texts.items() if path.startswith("data/") for number in PRODUCT.findall(text))
+    texts = {path: text for path, text in texts.items() if path.split("/")[0] in wanted}
     broken_files, objects = [], {}
     for path, text in texts.items():
         try:
@@ -95,7 +99,7 @@ def read(data: bytes, languages: list) -> Catalog:
     if len(broken_files) > max(5, len(texts) * MOST_BROKEN):
         raise Problem(f"{len(broken_files):,} of TCGdex's {len(texts):,} files can't be read, such as {broken_files[0]}. Their shape may have changed. "
                       "No cards were changed")
-    result = Catalog([], [], {}, [], collections.Counter(), version, collections.defaultdict(list))
+    result = Catalog([], [], {}, [], collections.Counter(), version, english, collections.defaultdict(list))
     for language in languages:
         _language(language, objects, {path: texts[path] for path in broken_files}, result)
     return result
@@ -169,7 +173,7 @@ def _language(language: str, objects: dict, broken_files: dict, result: Catalog)
     if language == "en":
         _mark_reprints(lines, sets)
     else:
-        _drop_shared_products(lines, {number for text in broken_files.values() for number in re.findall(r"cardmarket\W+(\d+)", text)})
+        _drop_shared_products(lines, {number for text in broken_files.values() for number in PRODUCT.findall(text)})
     result.cards.extend(lines)
 
 

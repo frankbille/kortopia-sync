@@ -8,6 +8,7 @@ TCGdex's repository  ──> import (Mac) ──> sets, cards with references �
 A folder of cards    ──> import (Mac) ──> cards collected by hand ──────┤
 5 picture sources    ──> import (Mac) ──> pictures ─────────────────────┼──> Kortopia server
 the app's cardtool   ──> import (Mac) ──> fingerprints of the pictures ─┤
+Cardmarket's list    ──> import (Mac) ──> only says which products are wrong
 Cardmarket's file    ──> prices (Coolify) ──> prices ───────────────────┘
                               ^── cards and references, from the server
 ```
@@ -28,6 +29,7 @@ delivers them with the card, and the price job reads them back. So the container
 | `printings.py` | A card's versions, and which product belongs to which. **The price rules** |
 | `literals.py` | Reads the data out of TCGdex's TypeScript files, without running them |
 | `tcgdex.py` | Sets and cards from TCGdex's repository |
+| `expansions.py` | Cardmarket's list of products, and **which products are in another language** |
 | `collected.py` | Reads the folder of cards that are collected by hand, and checks all of it |
 | `joining.py` | Brings those together with TCGdex's cards and the ones on the server. **Which id a card gets** |
 | `pictures.py`, `cardcorpus.json` | Where a card's picture is, and fetching it |
@@ -71,11 +73,34 @@ Which product, in `printings.py`:
 6. **Chinese cards get no prices.** TCGdex only gives them the Japanese card's product, and the Chinese card is worth something else.
 7. **Japanese**: when different cards have the same product, one of them is wrong and nobody knows which, so none gets a price. In English it is on purpose
    (Jungle has one product for the holo and the ordinary card), and it is as in the app.
+8. **Japanese: the product of another language gives no price.** See [below](#products-of-another-language).
 
 **A price we aren't sure about is left out.** No price is better than a wrong one.
 
 The rules for English are a port of the app's `TCGdexPriceSource.swift` and `TCGdexOlderPrices.swift`. The app's own code was run on all English cards with the same price file:
 all 32,409 prices were the same, except on the 36 cards above, where our copy of the app had no dollars to compare with. If the app's rules change, change them here too, and add 1 to `RULES` in `prices.py`.
+
+### Products of another language
+
+TCGdex sometimes gives a card the product of the same card in another language. In January 2027 that was so for all 173 cards with a product in `ja/M6a`: they had the simplified Chinese ones.
+
+Cardmarket's price file doesn't say what a product is. Its public list of products has two numbers for each: its **expansion**, and its **card**, which is the same in all languages. No language is named, but each language of a set has an expansion of its own.
+So the import looks at all Japanese cards together, in `expansions.py`. A card loses a product, and with it the price, when:
+
+1. **the expansion is the English one**: at least half of its products are on English cards at TCGdex;
+2. **an earlier expansion has the same cards**: at least 80 percent of the cards are in both, seen from either side, and the earlier one isn't English. Cardmarket makes the Japanese one first. It doesn't count when most of those cards have a product in an
+   earlier expansion too: then the later one is for another version, such as the Poké Ball ones in `ja/SV2a`;
+3. **the rest of its set is in another expansion**, which has that card as well;
+4. **the product isn't in the list**, so nobody can tell.
+
+Nobody keeps a list of sets for this. The import says which sets it was about, how many cards, and which expansions. It is no failure.
+
+- **An expansion that there is only one of is kept**, also if cards in several languages share it.
+- **When TCGdex is corrected**, the next import finds nothing wrong, and the prices come back for all kept days, without a question.
+- **The price job has no part in it.** It only knows the references that the import delivered.
+- **The list** is 14 MB, and is only fetched when there is a newer one, which is once a day. What is needed of it is kept in `cardmarket-products.json.gz`. If it can't be fetched, or has less than 90 percent as many products as before, the one from last time is used.
+  Without any, the Japanese cards keep the products they have on the server, and new ones get none. The run fails in both cases.
+- **English cards aren't looked at**, as their prices follow the app's rules.
 
 ## The price job
 
@@ -108,6 +133,7 @@ A server without cards is a failure because it is one: somebody has to run the i
 1. **Cards.** The packed TCGdex repository is one file of 15 MB. It is parsed as data and never run. The result is compared with `GET /ingest/cards`, and only the differences are sent.
 2. **Removals.** What the server has and TCGdex doesn't is shown, and you are asked. The same for cards that would lose a version, or the product of a version: a copy in a portfolio would lose its price.
    If you say no, those cards stay just as they are, and the rest is delivered. Nobody to ask, or more than 10 percent of a language (and more than 20 cards): not done, and the run fails and says how to do it.
+   A [product of another language](#products-of-another-language) that is left out is such a loss, so it is asked about the first time.
    A card whose file can't be read isn't gone, and neither is its set. It keeps its place among the others, and its product still counts as taken. If over 1 percent of the files can't be read, or a set's own file, nothing is changed at all.
 3. **Pictures.** The newest sets first, in groups of 90 cards: fetch, keep, deliver. Then the next. A group that is delivered is done, so stopping costs little.
 4. **Fingerprints** for the scanner, in groups of 2,000 cards: make, deliver. See [below](#fingerprints).
@@ -255,7 +281,7 @@ Without Apple's command line tools, or on Linux, the import says that the finger
   `docs/ARCHITECTURE.md`. No answer may be wrong that was right.
 - `scripts/tryout.py <image>`: both jobs against the server's published image and a PostgreSQL of its own, with invented data and sources. It covers what the pretend server can't: that the real one takes what we send.
 - `scripts/check_no_data.py`: looks at every file in the history. It is the first step on GitHub. Of `.json` files it allows only `cardcorpus.json`, and `renovate.json` while it is small.
-- For trying by hand without the real sources: `KORTOPIA_PRICE_FILE` and `KORTOPIA_CARDS_FILE` are addresses to use in place of Cardmarket's and TCGdex's.
+- For trying by hand without the real sources: `KORTOPIA_PRICE_FILE`, `KORTOPIA_PRODUCTS_FILE` and `KORTOPIA_CARDS_FILE` are addresses to use in place of Cardmarket's two files and TCGdex's.
 - After a change to the price rules, compare with the app on real cards, on your own machine, and delete the data afterwards.
 
 Measured on 28 December 2026 with all four languages:
@@ -286,6 +312,8 @@ Measured on 31 December 2026 with a folder of 13,678 cards in 140 sets, 3.9 GB, 
 
 - **TCGdex's API is behind its repository**, by days or weeks. The app uses the API, so for a while some cards can have another price or version there.
 - **Cardmarket's numbers are JSON on one line.** The file is read product by product, as all of it as objects takes ten times the memory. The text around the products is checked, so a change of shape is found.
+- **A price that was wrong is taken away on all kept days**, with a line without amounts for each. The server then has an empty price for those days, so the value over time no longer counts it on any of them, and the phones hear of it.
+  The price files are still there, so nothing is lost if the rule was wrong.
 - **The sync key can't read prices from the server.** `delivered` is the only record of what was sent. If all of it is lost, the days are sent again, but an old price that no longer exists can't be taken away.
 - **Coolify's scheduled task** is stopped by a new deployment, and it doesn't stop the program when its own timeout runs out. A lock makes sure that two runs never use one folder.
 - **Coolify's proxy** wants a delivery within 60 seconds. Therefore pictures go at most 15 MB at a time.

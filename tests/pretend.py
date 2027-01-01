@@ -25,6 +25,13 @@ def price_file(day: str, products: dict, version: int = 1, category: int = 51) -
     return json.dumps(value, separators=(",", ":")).encode()
 
 
+def product_list(expansions: dict) -> bytes:
+    """As Cardmarket's list of single cards. `expansions` is expansion -> {product: its card, the same number in all languages}."""
+    lines = [{"idProduct": number, "name": "Pebblit", "idCategory": 51, "categoryName": "Single", "idExpansion": expansion, "idMetacard": metacard,
+              "dateAdded": "2030-06-15 00:00:00"} for expansion, products in expansions.items() for number, metacard in products.items()]
+    return json.dumps({"version": 1, "createdAt": "2030-06-15T09:46:20+0100", "products": lines}).encode()
+
+
 class PretendWeb:
     """A web server on 127.0.0.1. `paths` has path (without the query) -> bytes, or function(handler) -> (status, headers, body),
     or None to drop the connection. A function finds the request's body in handler.body."""
