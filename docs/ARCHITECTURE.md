@@ -152,11 +152,12 @@ The server says which cards somebody has graded, [PokeInvest](https://www.pokein
 | `holo` | Nothing, or Holo. Only Holo if `normal` has the same product |
 | `reverse`, and a pattern or the set's logo if it is the only reverse one in that product | Reverse Holo |
 | `reverse-pokeball`, `reverse-masterball`, `holo-cosmos` | Poke Ball, Master Ball, Cosmos Holo |
+| `holo-rainbow`, `holo-gold`, if it is the card's only version | Nothing, or Holo |
 | `normal-1st-edition`, `holo-1st-edition`, with `shadowless` too | 1st Edition |
 | `normal-shadowless`, `holo-shadowless` | Shadowless |
 | Anything else, such as stamps | Not known, so it isn't looked up |
 
-Every other version of ours that has the same product, or none that we know, must also be listed by itself, and under something else. Otherwise its sales could be among those of this one. A printing that is named outside the brackets, as in `Pebblit 1st Edition #7`, is never used.
+Every other version of ours that has the same product, or none that we know, must also be listed by itself, and under something else. Otherwise its sales could be among those of this one. A ball pattern needs no others to be listed, as nothing else is called that. A printing that is named outside the brackets, as in `Pebblit 1st Edition #7`, is never used.
 If ours is another than the one in the answer, a second lookup by PokeInvest's own id gets it. That id is remembered, so the next time takes one.
 
 **Which grade.** `GRADES` in `pokeinvest.py`, one company at a time. Left out: CGC 9.5, BGS 10, Authentic and companies that the server doesn't know. [DECISIONS.md](DECISIONS.md#prices-for-graded-cards) says why.

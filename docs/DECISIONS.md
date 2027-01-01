@@ -84,9 +84,10 @@ For [#22](https://github.com/frankbille/kortopia-sync/issues/22), 1 January 2027
 |---|---|---|
 | Where TCGplayer's product numbers come from | The import delivers them as references, as it does Cardmarket's | TCGdex has them in the file we fetch already. Asking its API in the price job would be one more source to depend on. It gives 20,506 English and 6,707 Japanese cards a number. The phones fetch 27,213 changed cards once, 0.6 MB |
 | Two English cards with one number | Neither gets it | One of them is wrong. At Cardmarket it is on purpose, and stays |
-| A version whose sales could be mixed with another's | No price | A number that is shared and a printing that isn't listed by itself look the same as one that nobody sold. It is also so for a version whose product we don't know. 29,438 of the 32,861 English versions with a number can be told apart, and 7,465 of the 7,567 Japanese. Without the rule about unknown products it would be 30,913 and 7,473. Among those shut out are the 1st edition and shadowless cards of the first set |
+| A version whose sales could be mixed with another's | No price | A number that is shared and a printing that isn't listed by itself look the same as one that nobody sold. It is also so for a version whose product we don't know. 29,743 of the 32,861 English versions with a number can be told apart, and 7,465 of the 7,567 Japanese. Without the rule about unknown products it would be 31,211 and 7,473. Among those shut out are the 1st edition and shadowless cards of the first set |
 | Many cards that lose their number or get another on one day | The prices stay, and the run fails | An older import is a likelier reason than that all those numbers were wrong. `--trust` is for when it is right |
 | A source that suddenly has nothing for many cards that had prices | The prices stay, and the run fails | An address or a name that has changed looks the same as cards without sales. Many is more than 2 cards, and more than a tenth. So with 1 or 2 graded cards, two lookups a week apart are all there is to go by |
+| The limit on sales | 3 sales, the newest within 180 days | It is what the source itself needs for a middle price, and cost nothing more in the test below. Under 3 sales it only has the last one. 5 sales within 90 days would have left 203 grades instead of 372, for little: the newest sale is more than half off the middle price for 15% of the grades with 5 sales or more, and for 20% of those with 3 or 4 |
 | Lookups a month | 450 of 500 | 50 are for trying things out by hand |
 | How often | A week | The source uses sales of the last 14 days at the least, and only 40% of those on eBay have reached it within a week. So a price hardly moves in less time |
 | A card that isn't there, or has no price | Again after 30 days | It would otherwise use as many lookups as one that has |
@@ -95,6 +96,20 @@ For [#22](https://github.com/frankbille/kortopia-sync/issues/22), 1 January 2027
 | CGC 9.5 | Left out | Before 2023 that label said Gem Mint, which is the 10 of today. Now it is a lower grade. The sales of both are in one price |
 | Authentic | Left out | It doesn't say if the card was altered, and the server has a code for each |
 | The lowest and highest sale | Not delivered | One odd sale decides them |
+
+**Tried with real cards on 1 January 2027**, with 49 lookups: 28 English and 11 Japanese cards, chosen because people are likely to have them graded, and to have versions of many kinds.
+
+| | English | Japanese |
+|---|---|---|
+| Cards | 28 | 11 |
+| Found, in one version or more | 23 | 8 |
+| With a price | 22 | 6 |
+| Versions, and those with a price | 40, 30 | 12, 6 |
+
+- The answers had 784 prices for grades that we know. 372 were a middle price, and 412 only a last sale, which is left out.
+- Leaving out CGC 9.5 cost 32 more, and BGS 10 cost 8. 34 were of SGC, which the server doesn't know.
+- No card got the price of another card or printing. One Japanese product number led to the Poke Ball version while ours is the ordinary reverse one. The rule about printings stopped it.
+- Old Japanese cards have no number printed on them. The source and TCGdex number them differently, so they get no price.
 
 ## Pictures: which other sources there are
 

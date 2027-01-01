@@ -49,6 +49,7 @@ SAYS_LITTLE = {"ex", "gx", "v", "vmax", "vstar", "lv", "x", "energy"}
 ID = re.compile(r"pi_\d+")
 MOST = 20_000_000  # dollars
 
+BALLS = ("pokeball", "masterball")
 PLAIN = ()
 REVERSE = ("reverseholo",)
 
@@ -106,7 +107,7 @@ class Wanted(NamedTuple):
     @property
     def basis(self) -> str:
         """All that decides which prices are this version's. If it changes, the prices we have may be of something else."""
-        return " ".join([self.product, *sorted(f"{v}={'/'.join(sorted('+'.join(p) for p in printings(self, v)))}" for v in self.sharing)])
+        return " ".join([self.product, *sorted(f"{v}={'/'.join(sorted('+'.join(p) for p in printings(self, v)))}" for v in siblings(self))])
 
 
 class Source:
@@ -186,15 +187,21 @@ def match(answer: Answer, wanted: Wanted) -> str:
     if len(fits) != 1 or not _same_number(wanted.number, fits[0].number) or not can_be_told(wanted):
         raise NoMatch(UNCLEAR)
     # Without a line of their own, sales of our other versions could be among those of this one.
-    if not all(any(one.printing in printings(wanted, other) for one in answer.listed) for other in wanted.sharing):
+    if not all(any(one.printing in printings(wanted, other) for one in answer.listed) for other in siblings(wanted)):
         raise NoMatch(UNCLEAR)
     return fits[0].id
+
+
+def siblings(wanted: Wanted) -> tuple:
+    """The versions whose sales could be among those of this one, and itself. Nothing else is called a Poke Ball or a Master Ball."""
+    ball = wanted.version.partition("-")[2]
+    return tuple(v for v in wanted.sharing if ball in v) if ball in BALLS else wanted.sharing
 
 
 def can_be_told(wanted: Wanted) -> bool:
     """Whether the source could tell this version from our others with the same product. If not, a lookup would be wasted."""
     ours = printings(wanted, wanted.version)
-    others = [printings(wanted, v) for v in wanted.sharing if v != wanted.version]
+    others = [printings(wanted, v) for v in siblings(wanted) if v != wanted.version]
     return bool(ours) and all(other and not other & ours for other in others)
 
 
@@ -202,7 +209,7 @@ def printings(wanted: Wanted, version: str) -> set:
     """What the source may have in brackets for this version. Nothing if we don't know."""
     kind, _, rest = version.partition("-")
     if cardmarket.is_reverse(wanted.card, version, wanted.versions):
-        if rest in ("pokeball", "masterball"):
+        if rest in BALLS:
             return {(rest,)}
         reverse = [v for v in wanted.sharing if cardmarket.is_reverse(wanted.card, v, wanted.versions)]
         # A pattern that all reverse cards of a set have isn't mentioned. It is the reverse one if it is alone with the ordinary one in a product.
@@ -213,6 +220,8 @@ def printings(wanted: Wanted, version: str) -> set:
         if kind == "holo":
             return {("holo",)} if "normal" in wanted.sharing else {PLAIN, ("holo",)}
         return {PLAIN} if kind == "normal" else set()
+    if kind == "holo" and rest in ("rainbow", "gold") and wanted.versions == (version,):
+        return {PLAIN, ("holo",)}  # A secret card has a number of its own and is always so. It isn't mentioned.
     return {"cosmos": {("cosmosholo",)} if kind == "holo" else set(), "1st-edition": {("1stedition",)}, "shadowless": {("shadowless",)},
             "shadowless-1st-edition": {("1stedition",), ("1stedition", "shadowless")}}.get(rest, set())
 

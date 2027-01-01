@@ -268,6 +268,22 @@ class Matching(unittest.TestCase):
                 self.gets(f"pi_{number}", found, ours(version, sharing))
         self.fails(UNCLEAR, there("Pebblit #12", "Pebblit [Poke Ball] #12"), ours("reverse-masterball", sharing))
 
+    def test_a_ball_pattern_says_enough_by_itself(self):
+        sharing = ("reverse-pokeball", "reverse-cosmos")  # the product of the last isn't known
+        self.gets("pi_1", there("Pebblit [Poke Ball] #12"), ours("reverse-pokeball", sharing))
+        self.fails(UNCLEAR, there("Pebblit #12"), ours("reverse-pokeball", sharing))
+        self.fails(UNCLEAR, there("Pebblit [Poke Ball] #12"), ours("reverse-pokeball", ("reverse-pokeball", "reverse-pokeball-staff")))
+        self.fails(UNCLEAR, there("Pebblit [Poke Ball] #12"), ours("reverse"))  # as a wrong product number gives
+        self.fails(UNCLEAR, there("Pebblit #12", "Pebblit [Poke Ball] #12"), ours("normal", ("normal", "reverse-pokeball", "reverse-cosmos")))
+
+    def test_a_secret_card_is_always_gold_or_rainbow(self):
+        for version in ("holo-gold", "holo-rainbow"):
+            with self.subTest(version):
+                self.gets("pi_1", there("Pebblit #12"), ours(version))
+                self.fails(UNCLEAR, there("Pebblit #12"), ours(version, versions=("holo", version)))
+                self.fails(UNCLEAR, there("Pebblit #12"), ours(version + "-staff"))
+        self.fails(UNCLEAR, there("Pebblit #12"), ours("holo-cosmos"))  # a card that should have an ordinary version too
+
     def test_a_name_that_cannot_be_read(self):
         for name in ("Pebblit", "Pebblit #12 #13", "Pebblit [Reverse Holo]"):
             with self.subTest(name):
