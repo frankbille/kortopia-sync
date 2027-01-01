@@ -174,13 +174,41 @@ class Matching(unittest.TestCase):
         english = there("Pebblit #12")
         self.fails(OTHER_CARD, japanese, ours())
         self.fails(OTHER_CARD, chinese, ours())
-        for card, right in (("ja/moss1-12", japanese), ("zh-tw/moss1-12", chinese), ("zh-cn/moss1-12", chinese)):
+        for card, right in (("ja/moss1-12", japanese), ("zh-tw/moss1-12", None), ("zh-cn/moss1-12", None), ("id/moss1-12", None)):
             for found in (japanese, chinese, english):
                 with self.subTest(card=card, set_name=found.set_name):
                     if found is right:
                         self.gets("pi_1", found, ours(card=card))
                     else:
                         self.fails(OTHER_CARD, found, ours(card=card))
+
+    def test_every_other_version_with_the_product_needs_a_line(self):
+        found = there("Pebblit #12", "Pebblit [Reverse Holo] #12")
+        three = ("normal", "reverse", "reverse-masterball")
+        for version in three:
+            self.fails(UNCLEAR, found, ours(version, three))
+        self.gets("pi_2", there("Pebblit #12", "Pebblit [Reverse Holo] #12", "Pebblit [Master Ball] #12"), ours("reverse", three))
+        old = ("normal-shadowless", "normal-shadowless-1st-edition", "normal-shadowless-red-cheek")
+        self.fails(UNCLEAR, there("Pebblit [Shadowless] #12", "Pebblit [1st Edition] #12"), ours("normal-shadowless", old))
+
+    def test_two_of_ours_never_get_the_same_line(self):
+        found = there("Pebblit #12", "Pebblit [Holo] #12", "Pebblit [1st Edition] #12")
+        four = ("normal", "holo", "normal-1st-edition", "holo-1st-edition")
+        for version in four[2:]:
+            self.assertFalse(pokeinvest.can_be_told(ours(version, four)))
+            self.fails(UNCLEAR, found, ours(version, four))
+        logos = ("normal", "normal-set-logo", "holo-set-logo")
+        self.assertFalse(pokeinvest.can_be_told(ours("holo-set-logo", logos, card="en/ex7-12")))
+
+    def test_a_name_with_one_common_word_is_another_card(self):
+        for ours_, theirs, same in (("Dark Pebblit", "Dark Fernling", False), ("M Pebblit EX", "Mega Pebblit EX", True), ("Pebb\u2019lit", "Pebb'lit", True),
+                                    ("Pébblit", "Pebblit ex", True), ("Mossy Research", "Mossy Research: Keeper Fern", True)):
+            with self.subTest(ours_):
+                found, wanted = there(theirs + " #12"), ours(name=ours_)
+                self.gets("pi_1", found, wanted) if same else self.fails(OTHER_CARD, found, wanted)
+
+    def test_a_printing_outside_the_brackets(self):
+        self.fails(UNCLEAR, there("Pebblit 1st Edition #12"), ours())
 
     def test_japanese_names_are_not_compared(self):
         self.gets("pi_1", there("Pebblit #12", set_name="Pokemon Japanese Moss Hollow"), ours(card="ja/moss1-12", name="ペブリット"))
@@ -238,7 +266,7 @@ class Matching(unittest.TestCase):
         for name in ("Pebblit", "Pebblit #12 #13", "Pebblit [Reverse Holo]"):
             with self.subTest(name):
                 self.assertIsNone(entry(name).printing)
-                self.fails(OTHER_CARD, there(name), ours())
+                self.fails(UNCLEAR, there(name), ours())
                 self.fails(UNCLEAR, there("Pebblit #12", name), ours("reverse", ("normal", "reverse")))
 
     def test_the_number_twice_and_a_printing(self):

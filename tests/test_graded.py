@@ -63,10 +63,10 @@ class Job(unittest.TestCase):
             self.have(n)
             self.listed(n)
 
-    def job(self, after=0, now=None, lookups=graded.LOOKUPS, server=None, key=PretendSource.KEY, dry_run=False):
+    def job(self, after=0, now=None, lookups=graded.LOOKUPS, server=None, key=PretendSource.KEY, dry_run=False, trust=False):
         now = now or START + datetime.timedelta(days=after)
         return graded.Graded(self.folder, Server((server or self.server).url, KEY, patience=0), pokeinvest.Source(key, self.source.url),
-                             dry_run, say=self.said.append, now=now, lookups=lookups)
+                             dry_run, trust, say=self.said.append, now=now, lookups=lookups)
 
     def run_job(self, after=0, again=False, **options):
         """What went wrong, and `self.asked` is what this run asked the source for."""
@@ -234,6 +234,28 @@ class Limits(Job):
         self.assertEqual(self.ok(), ["501", "502"])
 
 
+    def test_a_stop_without_a_count_is_only_for_today(self):
+        self.cards(1)
+        self.source.instead["501"] = (429, {}, b"")
+        self.fails("The next run tries again")
+        del self.source.instead["501"]
+        self.assertEqual(self.ok(1), ["501"])
+
+    def test_the_limit_of_a_refused_key_is_not_ours(self):
+        self.cards(1)
+        self.source.instead["501"] = (401, {"X-Calls-Used": "3", "X-Calls-Limit": "10"}, b"")
+        self.fails("KORTOPIA_POKEINVEST_KEY")
+        del self.source.instead["501"]
+        self.assertEqual(self.ok(1), ["501"])
+
+    def test_a_small_limit_is_forgotten_the_next_month(self):
+        self.cards(1, 2)
+        self.source.limit = 10
+        self.assertEqual(self.ok(), ["501"])
+        self.source.limit, self.source.used = 500, 0
+        self.assertEqual(self.ok(calendar.monthrange(NEXT.year, NEXT.month)[1])[0], "502")
+
+
 class Stopped(Job):
     def test_a_run_stopped_between_two_lookups_keeps_the_first(self):
         self.cards(1, 2)
@@ -298,6 +320,15 @@ class Nonsense(Job):
         self.source.instead["501"] = (200, {}, b"?")
         self.fails("can't be used", lookups=1)
         self.assertEqual(self.ok(1, lookups=3), ["502", "503"])
+
+    def test_new_cards_that_never_work_do_not_stop_the_renewals(self):
+        self.cards(4)
+        self.ok()
+        self.cards(1, 2, 3)
+        self.source.instead.update({str(500 + n): (500, {}, b"") for n in (1, 2, 3)})
+        self.fails("can't be used", 7)
+        self.assertEqual(self.ok(8), ["pi_4"])
+        self.fails("can't be used", 14)
 
     def test_a_wrong_key_says_what_to_do_and_stops(self):
         self.cards(1, 2, 3)
@@ -401,6 +432,62 @@ class TakingAway(Job):
         self.assertEqual(self.ok(), [])
         self.assertIn("can't be told from the others", self.text())
 
+    def test_many_that_lose_their_product_keep_their_prices(self):
+        self.cards(1, 2, 3, 4)
+        self.ok()
+        for n in (1, 2, 3):
+            self.card(n, product="")
+        self.fails("have no product number any more", 1)
+        self.assertEqual([self.price(n) for n in (1, 2, 3, 4)], [10000] * 4)
+        self.ok(1, trust=True)
+        self.assertEqual([self.price(n) for n in (1, 2, 3, 4)], [None] * 3 + [10000])
+
+    def test_another_version_in_the_same_product(self):
+        self.card(1, versions=("normal", "reverse-cosmos"))
+        self.have(1, "reverse-cosmos")
+        self.listed(1)
+        self.source.card("pi_2", "Pebblit [Reverse Holo] #1", "501", sold(usd=50))
+        self.ok()
+        self.assertEqual(self.price(version="reverse-cosmos"), 5000)
+        self.card(1, versions=("normal", "reverse", "reverse-cosmos"))
+        self.assertEqual(self.ok(1), [])
+        self.assertIsNone(self.price(version="reverse-cosmos"))
+
+    def test_a_server_from_a_backup_hears_again_what_has_no_price(self):
+        self.cards(1)
+        self.have(grade="9")
+        self.listed(1, sold(), sold("PSA", "9", 40))
+        self.ok()
+        before = dict(self.server.graded_prices)
+        self.listed(1, sold())
+        self.ok(7)
+        self.server.graded_prices = before
+        self.assertEqual(self.price(grade="9"), 4000)
+        self.ok(8, again=True)
+        self.assertEqual((self.price(), self.price(grade="9")), (10000, None))
+
+    def test_a_lost_folder_and_somebody_who_gets_the_card_later(self):
+        self.cards(1)
+        self.listed(1, sold(), sold("PSA", "9", 40))
+        self.ok()
+        shutil.rmtree(self.folder / "graded")
+        self.listed(1, sold())
+        self.ok(1)
+        self.assertEqual(self.price(grade="9"), 4000)
+        self.have(grade="9")
+        self.ok(2)
+        self.assertIsNone(self.price(grade="9"))
+        count = len(self.sent())
+        self.ok(3)
+        self.assertEqual(len(self.sent()), count)
+
+    def test_a_lost_folder_without_lookups_takes_nothing_away(self):
+        self.cards(1, 2)
+        self.ok()
+        shutil.rmtree(self.folder / "graded")
+        self.ok(1, lookups=1)
+        self.assertEqual((self.price(1), self.price(2)), (10000, 10000))
+
     def test_no_product_number_anywhere_changes_nothing(self):
         self.cards(1, 2)
         self.ok()
@@ -459,8 +546,24 @@ class Around(Job):
         self.ok()
         self.cards(3)
         self.assertEqual(self.ok(8, again=True), [])
-        self.assertEqual(self.sent()[-1], self.sent()[0])
-        self.assertEqual(len(self.sent()), 2)
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.sent(), [self.sent()[0]] * 2)
+
+    def test_a_refused_line_names_no_card_and_holds_nothing_back(self):
+        self.cards(1)
+        self.listed(1, sold(), sold("PSA", "9", 40))
+        self.ok()
+        self.cards(2)
+        self.listed(1, sold())
+        self.server.refuse.add((card_id(2), "normal", "psa", "10"))
+        problems = self.fails("The server didn't take 1 of the prices", 7)
+        self.assertNotIn("moss1", "".join(problems) + self.text())
+        self.assertIsNone(self.price(grade="9"))
+
+    def test_a_folder_that_cannot_be_written_is_a_problem(self):
+        self.cards(1)
+        with mock.patch.object(graded.files, "write_json", side_effect=PermissionError(13, "Permission denied")):
+            self.fails("Can't write in the folder")
 
     def test_a_dry_run_only_looks(self):
         self.cards(1)
@@ -489,9 +592,10 @@ class Around(Job):
         problems = self.run_job(lookups=2)
         self.source.instead["503"] = (200, {}, b"?")
         problems += self.run_job(1)
-        self.source.instead["503"] = (401, {}, b"")
+        self.cards(4)
+        self.source.instead["504"] = (401, {}, b"")
         problems += self.run_job(2)
-        self.source.instead["503"] = None
+        self.source.instead["504"] = None
         problems += self.run_job(3)
         with mock.patch.object(graded.Graded, "_wanted", side_effect=ZeroDivisionError):
             problems += self.run_job(4)
@@ -546,6 +650,11 @@ class DailyJob(Job):
         self.assertTrue(self.server.prices)
         self.assertEqual([list(rows.values()) for rows in self.server.graded_prices.values()], [[10000]])
         self.assertNotIn(PretendSource.KEY, out)
+
+    def test_a_badly_written_key_is_forgiven_every_seventh_time_too(self):
+        runs = [self.daily("pk bad") for _ in range(7)]
+        self.assertEqual([len(problems) for problems, _ in runs], [1] * 6 + [0])
+        self.assertNotIn("pk bad", str(runs))
 
     def test_a_wrong_key_does_not_keep_the_ordinary_prices_back(self):
         problems, out = self.daily("pk_wrong")

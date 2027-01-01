@@ -94,7 +94,7 @@ def run(args: argparse.Namespace) -> list:
         problems = Prices(here, there, args.dry_run, args.trust, **_price_file()).run(again)
         # After the ordinary prices, so that nothing here can keep those from being delivered.
         if key := os.environ.get("KORTOPIA_POKEINVEST_KEY", "").strip():
-            problems += _graded(here, there, key, args.dry_run, bool(again))
+            problems += _graded(here, there, key, args, bool(again))
         return problems
     if args.command == "cardcorpus":
         return _cardcorpus(args)
@@ -118,14 +118,15 @@ def _cardcorpus(args: argparse.Namespace) -> list:
     return []
 
 
-def _graded(here: Path, there, key: str, dry_run: bool, again: bool) -> list:
+def _graded(here: Path, there, key: str, args: argparse.Namespace, again: bool) -> list:
     from . import graded, pokeinvest
+    source = fault = None
     try:
         # The address is for trying the program out without PokeInvest.
         source = pokeinvest.Source(key, os.environ.get("KORTOPIA_POKEINVEST_ADDRESS") or pokeinvest.URL)
-        return graded.Graded(here, there, source, dry_run).run(only_send_again=again)
     except Problem as e:
-        return [f"Graded cards: {e}"]
+        fault = str(e)
+    return graded.Graded(here, there, source, args.dry_run, args.trust).run(again, fault)
 
 
 def _price_file() -> dict:

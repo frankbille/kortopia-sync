@@ -170,7 +170,7 @@ def _language(language: str, objects: dict, broken_files: dict, result: Catalog)
         for position, number in enumerate(sorted(numbers, key=order), 1):
             if number in cards:
                 lines.append(_card_line(language, line, number, cards[number], numbers, position, sets))
-    _drop_shared_products(lines, {product for path, text in broken_files.items() if path.startswith(top) for product in PRODUCT.findall(text)},
+    _drop_shared_products(lines, {product for text in broken_files.values() for product in PRODUCT.findall(text)},
                           {"tcgplayer"} if language == "en" else {"cardmarket", "tcgplayer"})
     if language == "en":
         _mark_reprints(lines, sets)

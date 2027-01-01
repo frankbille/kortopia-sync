@@ -141,9 +141,9 @@ The server says which cards somebody has graded, [PokeInvest](https://www.pokein
 **Which card.** PokeInvest is asked by the card's product number at TCGplayer, which the import takes from TCGdex. Ordinary, reverse and 1st edition cards often share one number. So all of this has to fit, or there is no price:
 
 1. the product number in the answer;
-2. the language: the name of a Japanese set says "Japanese", and that of an English one names no language;
+2. the language: the name of a Japanese set says "Japanese", and that of an English one names no language. Cards in other languages are never matched;
 3. the card's number, as `009`, `9` and `9/SM-P` are the same;
-4. for English cards, a word of the name. The Japanese ones have their names in English there;
+4. for English cards, the name: all words of the shorter one are in the other, apart from those that say little, as `ex` and `V`. The Japanese ones have their names in English there;
 5. the printing. PokeInvest writes it in brackets, as in `Pebblit [Reverse Holo] #7`, and lists the others with the same number. Exactly one must be ours:
 
 | Our version | In brackets |
@@ -156,7 +156,7 @@ The server says which cards somebody has graded, [PokeInvest](https://www.pokein
 | `normal-shadowless`, `holo-shadowless` | Shadowless |
 | Anything else, such as stamps | Not known, so it isn't looked up |
 
-The one without brackets is only used if every other version of ours that has the same product, or none that we know, is listed by itself. Otherwise sales of those could be among its sales.
+Every other version of ours that has the same product, or none that we know, must also be listed by itself, and under something else. Otherwise its sales could be among those of this one. A printing that is named outside the brackets, as in `Pebblit 1st Edition #7`, is never used.
 If ours is another than the one in the answer, a second lookup by PokeInvest's own id gets it. That id is remembered, so the next time takes one.
 
 **Which grade.** `GRADES` in `pokeinvest.py`, one company at a time. Left out: CGC 9.5, BGS 10, Authentic and companies that the server doesn't know. [DECISIONS.md](DECISIONS.md#prices-for-graded-cards) says why.
@@ -168,14 +168,16 @@ If ours is another than the one in the answer, a second lookup by PokeInvest's o
 - Each one is counted in the folder before it is made. Each answer also says how many are used, and the higher number counts. So a lost folder, a run that was stopped or a try by hand with the same key doesn't break the limit.
 - Cards that were never looked up come first, as many as there are lookups for. Then cards without a price, after 30 days, and then the others after 7 days, the oldest first. Those share what is left of the month evenly over its days.
 - Their month begins on the 1st, but they don't say in which time zone. Ours begins at noon UTC.
-- After a 429, nothing is asked again that month. If the answer says that there are lookups left, it is only for that run.
+- After a 429 that says that all are used, nothing is asked again that month. Any other 429 only stops that run.
+- A new card whose answer can't be used waits a week, so that a few of those don't keep the others from being renewed.
 - No request is made a second time by itself, as it would count.
 
 **What is remembered**, in `graded/pokeinvest.json`: the count, and for each card what it was looked up by, when, its prices, and which grades the server was given. An answer is kept before the next lookup, and delivered at the end with the day it was looked up. If the file is lost, the cards are looked up
-again. What can then not be taken away is an old price for a grade that nobody has now, or for a card without a product.
+again. For each grade that somebody has and that has no price, the server is told so once, as it may still have an old one. What can then not be taken away is an old price for a grade that nobody has now, or for a card without a product.
 
 **Taking away.** A grade that is gone goes at once. If all of a card's prices are gone, they stay until the next lookup says the same, a week later: the source may have a fault. A card whose product number is another one or gone loses its prices at once, as they were of something else.
-If no card on the server has a product number at TCGplayer, nothing is changed: an older version of the import has been run.
+The same goes when other versions have come to share its product.
+If more than a tenth of the cards with prices lose their product number on one day, and more than 2, their prices stay and the run fails: an older version of the import may have been run. `--trust` takes them away after all. If no card on the server has a number, nothing is changed.
 
 **When it fails**, the ordinary prices are already delivered, and the run ends as failed: no connection, a key that isn't taken, an answer that can't be used, a stop that came too early, or a server that refuses something. Answers that can't be used change nothing, and after 3 in a row the source is left alone that day.
 Coolify turns a task off when it fails 10 times in a row, and the ordinary prices would stop with it. So every 7th failure in a row of this part is said, but doesn't count.

@@ -165,7 +165,7 @@ def graded_cards():
              "[a.update(asked=(datetime.date.fromisoformat(a['asked'])-datetime.timedelta(days=7)).isoformat()) for a in k['cards'].values()]; json.dump(k,open(p,'w'))")
     docker("exec", NAME, "python", "-c", older)
     source.card("pi_1", "Pebblit #1", "501", pretend.sold("PSA", "9", 42.5))
-    source.instead["pi_2"] = (429, {}, b"{}")
+    source.instead["pi_2"] = (429, {"X-Calls-Used": "500", "X-Calls-Limit": "500"}, b"{}")
     sync("prices", code=1, says=["The server has the prices of", "the source says stop", "1 grades have none", "FAILED"], settings=settings)
     assert shown()["en/moss1-1", "normal", "psa", "10"][0] is None and shown()["en/moss1-1", "normal", "psa", "9"][0] == 4250, shown()
     asked = len(source.asked)

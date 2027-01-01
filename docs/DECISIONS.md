@@ -84,7 +84,8 @@ For [#22](https://github.com/frankbille/kortopia-sync/issues/22), 1 January 2027
 |---|---|---|
 | Where TCGplayer's product numbers come from | The import delivers them as references, as it does Cardmarket's | TCGdex has them in the file we fetch already. Asking its API in the price job would be one more source to depend on. It gives 20,506 English and 6,707 Japanese cards a number. The phones fetch 27,213 changed cards once, 0.6 MB |
 | Two English cards with one number | Neither gets it | One of them is wrong. At Cardmarket it is on purpose, and stays |
-| A version whose sales could be mixed with another's | No price | A number that is shared and a printing that isn't listed by itself look the same as one that nobody sold. It is also so for a version whose product we don't know, which shuts out 850 of the 30,771 English versions that could be matched |
+| A version whose sales could be mixed with another's | No price | A number that is shared and a printing that isn't listed by itself look the same as one that nobody sold. It is also so for a version whose product we don't know. 29,438 of the 32,861 English versions with a number can be told apart, and 7,465 of the 7,567 Japanese. Without the rule about unknown products it would be 30,913 and 7,473. Among those shut out are the 1st edition and shadowless cards of the first set |
+| Many cards that lose their number on one day | The prices stay, and the run fails | An older import is a likelier reason than that all those numbers were wrong. `--trust` is for when it is right |
 | Lookups a month | 450 of 500 | 50 are for trying things out by hand |
 | How often | A week | The source uses sales of the last 14 days at the least, and only 40% of those on eBay have reached it within a week. So a price hardly moves in less time |
 | A card that isn't there, or has no price | Again after 30 days | It would otherwise use as many lookups as one that has |

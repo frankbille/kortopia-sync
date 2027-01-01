@@ -41,8 +41,10 @@ GRADES = {
 }
 
 NAME = re.compile(r"([^\[\]()#]+?)((?:\s*(?:\[[^\[\]()#]+\]|\([^\[\]()#]+\)))*)((?:\s*#\S+)+)")  # in brackets of either kind: what sets the printing apart
-LANGUAGES = {"ja": "japanese", "zh-cn": "chinese", "zh-tw": "chinese", "ko": "korean"}  # the word in the name of the set. English sets have none
-SAYS_LITTLE = {"ex", "gx", "v", "vmax", "vstar", "lv", "x", "the", "of", "s", "energy", "card", "pokemon"}
+LANGUAGES = {"en": set(), "ja": {"japanese"}}  # which of these words are in the name of the set
+LANGUAGE_WORDS = {"japanese", "chinese", "korean", "thai", "indonesian"}
+PRINTING_WORDS = re.compile(r"\b(1st|first) edition|\breverse (holo|foil)|\bshadowless", re.I)
+SAYS_LITTLE = {"ex", "gx", "v", "vmax", "vstar", "lv", "x", "energy"}
 ID = re.compile(r"pi_\d+")
 MOST = 20_000_000  # dollars
 
@@ -100,6 +102,11 @@ class Wanted(NamedTuple):
     versions: tuple  # all of the card's
     sharing: tuple  # those with the same product, this one too, and those whose product we don't know: it could be this one
 
+    @property
+    def basis(self) -> str:
+        """All that decides which prices are this version's. If it changes, the prices we have may be of something else."""
+        return " ".join([self.product, *sorted(f"{v}={'/'.join(sorted('+'.join(p) for p in printings(self, v)))}" for v in self.sharing)])
+
 
 class Source:
     def __init__(self, key: str, address: str = URL):
@@ -136,7 +143,7 @@ def _listed(line: dict) -> Listed:
     if not ID.fullmatch(id_):
         raise ValueError
     numbers = set(re.findall(r"#(\S+)", match[3])) if match else ()
-    if len(numbers) != 1:
+    if len(numbers) != 1 or PRINTING_WORDS.search(match[1]):  # which printing it is should only be in brackets
         return Listed(id_, line["name"], None, "")
     return Listed(id_, match[1], tuple(sorted(re.sub(r"[^a-z0-9]", "", p.lower()) for p in re.findall(r"[\[(]([^\])]+)[\])]", match[2]))), *numbers)
 
@@ -168,19 +175,26 @@ def match(answer: Answer, wanted: Wanted) -> str:
     """The source's id of our card in our version. All has to fit: product, language, number, name and printing."""
     first = answer.listed[0]
     language = wanted.card.split("/")[0]
-    named = set(re.findall(r"[a-z]+", answer.set_name.lower())) & set(LANGUAGES.values())
-    if (answer.product != wanted.product or named != ({LANGUAGES[language]} if language in LANGUAGES else set())
+    named = set(re.findall(r"[a-z]+", answer.set_name.lower())) & LANGUAGE_WORDS
+    if first.printing is None:  # Its name can't be read.
+        raise NoMatch(UNCLEAR)
+    if (answer.product != wanted.product or named != LANGUAGES.get(language)
             or not _same_number(wanted.number, first.number) or language == "en" and not _same_name(wanted.name, first.name)):
         raise NoMatch(OTHER_CARD)
     fits = [one for one in answer.listed if one.printing in printings(wanted, wanted.version)]
-    if len(fits) != 1 or not _same_number(wanted.number, fits[0].number):
+    if len(fits) != 1 or not _same_number(wanted.number, fits[0].number) or not can_be_told(wanted):
         raise NoMatch(UNCLEAR)
-    if fits[0].printing == PLAIN:
-        # Without a line of their own, sales of the others could be among those of the ordinary one.
-        for other in wanted.sharing:
-            if other != wanted.version and not any(one.printing in printings(wanted, other) for one in answer.listed):
-                raise NoMatch(UNCLEAR)
+    # Without a line of their own, sales of our other versions could be among those of this one.
+    if not all(any(one.printing in printings(wanted, other) for one in answer.listed) for other in wanted.sharing):
+        raise NoMatch(UNCLEAR)
     return fits[0].id
+
+
+def can_be_told(wanted: Wanted) -> bool:
+    """Whether the source could tell this version from our others with the same product. If not, a lookup would be wasted."""
+    ours = printings(wanted, wanted.version)
+    others = [printings(wanted, v) for v in wanted.sharing if v != wanted.version]
+    return bool(ours) and all(other and not other & ours for other in others)
 
 
 def printings(wanted: Wanted, version: str) -> set:
@@ -211,5 +225,8 @@ def _same_number(ours: str, theirs: str) -> bool:
 
 
 def _same_name(ours: str, theirs: str) -> bool:
-    one, other = (set(re.findall(r"[a-z0-9]+", "".join(c for c in unicodedata.normalize("NFKD", n.lower()) if not unicodedata.combining(c)))) for n in (ours, theirs))
-    return bool((one - SAYS_LITTLE or one) & (other - SAYS_LITTLE or other))
+    """All words that the shorter one has are in the other. `M Pebblit EX` and `Mega Pebblit EX` are the same."""
+    plain = lambda n: "".join(c for c in unicodedata.normalize("NFKD", n.lower()) if not unicodedata.combining(c) and c not in "'\u2019")
+    one, other = ({"mega" if w == "m" else w for w in re.findall(r"[a-z0-9]+", plain(n))} for n in (ours, theirs))
+    one, other = one - SAYS_LITTLE or one, other - SAYS_LITTLE or other
+    return bool(one and other) and (one <= other or other <= one)
