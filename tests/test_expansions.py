@@ -144,13 +144,24 @@ class AWholeSet(Case):
         self.price_job()
         self.assertEqual([self.server.shown(f"ja/koke1-{n}") for n in range(1, 11)], [(n, 1) for n in range(101, 111)])
 
-    def test_half_corrected(self):
-        self.tcgdex(koke1=[*range(101, 106), *range(206, 211)])
-        self.ok()
-        self.has("ja/koke1", *range(101, 106), *[None] * 5)
+    def test_partly_corrected(self):
+        """Also while most of them are still wrong."""
+        for right in (3, 5, 8):
+            with self.subTest(right=right):
+                self.tcgdex(koke1=[*range(101, 101 + right), *range(201 + right, 211)])
+                self.ok(answer=True)
+                self.has("ja/koke1", *range(101, 101 + right), *[None] * (10 - right))
         self.publish(day())
         self.price_job()
-        self.assertEqual([self.server.shown(f"ja/koke1-{n}") for n in range(1, 11)], [(n, 1) for n in range(101, 106)] + [None] * 5)
+        self.assertEqual([self.server.shown(f"ja/koke1-{n}") for n in range(1, 11)], [(n, 1) for n in range(101, 109)] + [None] * 2)
+
+    def test_in_a_later_expansion_with_the_cards_of_two_sets(self):
+        self.list({10: EARLIER, 11: OTHER, 20: {**LATER, **of(221, card_=921)}})
+        self.tcgdex(koke1=range(201, 211), koke2=range(301, 311))
+        self.ok()
+        self.has("ja/koke1", *[None] * 10)
+        self.has("ja/koke2", *range(301, 311))
+        self.assertIn("the same cards as 10", self.line_about("ja/koke1"))
 
 
 class SharedAndRight(Case):
@@ -171,6 +182,14 @@ class SharedAndRight(Case):
         self.ok()
         self.assertEqual(self.products_of("ja/koke1"), {n + 1: [101 + n, 201 + n] for n in range(10)})
         self.has("ja/koke2", *[None] * 10)
+
+    def test_a_few_cards_with_a_second_version_in_another_language(self):
+        def variants(n):
+            return [{"type": "normal", "thirdParty": {"cardmarket": 101 + n}}] + [{"type": "reverse", "foil": "pokeball", "thirdParty": {"cardmarket": 201 + n}}] * (n < 3)
+
+        self.tcgdex(koke1=[variants(n) for n in range(10)])
+        self.ok()
+        self.has("ja/koke1", *range(101, 111))
 
     def test_an_expansion_without_a_twin(self):
         """Such as one that Japanese and Chinese cards share: there is one product for each card."""

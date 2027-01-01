@@ -88,8 +88,9 @@ Cardmarket's price file doesn't say what a product is. Its public list of produc
 So the import looks at all Japanese cards together, in `expansions.py`. A card loses a product, and with it the price, when:
 
 1. **the expansion is the English one**: at least half of its products are on English cards at TCGdex;
-2. **an earlier expansion has the same cards**: at least 80 percent of the cards are in both, seen from either side, and the earlier one isn't English. Cardmarket makes the Japanese one first. It doesn't count when most of those cards have a product in an
-   earlier expansion too: then the later one is for another version, such as the Poké Ball ones in `ja/SV2a`;
+2. **an earlier expansion has the same cards**, and isn't the English one. Cardmarket makes the Japanese one first. The same means that at least 80 percent are in both, seen from either side. It is enough that it holds for the cards our set has there, when that is
+   most of the set: a Chinese set can have the cards of several Japanese ones. It doesn't count when the expansion is for another version of the cards, such as the Poké Ball ones in `ja/SV2a`: then the set uses over half of it, and most of those cards have a
+   product in an earlier expansion too;
 3. **the rest of its set is in another expansion**, which has that card as well;
 4. **the product isn't in the list**, so nobody can tell.
 
@@ -100,6 +101,7 @@ Nobody keeps a list of sets for this. The import says which sets it was about, h
 - **The price job has no part in it.** It only knows the references that the import delivered.
 - **The list** is 14 MB, and is only fetched when there is a newer one, which is once a day. What is needed of it is kept in `cardmarket-products.json.gz`. If it can't be fetched, or has less than 90 percent as many products as before, the one from last time is used.
   Without any, the Japanese cards keep the products they have on the server, and new ones get none. The run fails in both cases.
+- **If TCGdex has less than half of an English expansion**, the import doesn't know that it is English, and a later Japanese one with the same cards would be taken for another language. No set was like that in January 2027.
 - **English cards aren't looked at**, as their prices follow the app's rules.
 
 ## The price job
@@ -134,6 +136,7 @@ A server without cards is a failure because it is one: somebody has to run the i
 2. **Removals.** What the server has and TCGdex doesn't is shown, and you are asked. The same for cards that would lose a version, or the product of a version: a copy in a portfolio would lose its price.
    If you say no, those cards stay just as they are, and the rest is delivered. Nobody to ask, or more than 10 percent of a language (and more than 20 cards): not done, and the run fails and says how to do it.
    A [product of another language](#products-of-another-language) that is left out is such a loss, so it is asked about the first time.
+   With `--set`, the tenth is of that set alone, so a whole set that loses its prices is refused there. Run it without `--set`.
    A card whose file can't be read isn't gone, and neither is its set. It keeps its place among the others, and its product still counts as taken. If over 1 percent of the files can't be read, or a set's own file, nothing is changed at all.
 3. **Pictures.** The newest sets first, in groups of 90 cards: fetch, keep, deliver. Then the next. A group that is delivered is done, so stopping costs little.
 4. **Fingerprints** for the scanner, in groups of 2,000 cards: make, deliver. See [below](#fingerprints).

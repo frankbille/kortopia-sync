@@ -73,24 +73,32 @@ def without_other_languages(cards: list, products: dict, english: frozenset) -> 
 
     ours = [(card, [(r, products.get(int(r["id"]))) for r in card["references"]])
             for card in cards if card["id"].startswith(LANGUAGE + "/") and card.get("references")]
-    used = collections.defaultdict(set)  # expansion -> ids of our cards
+    sets = collections.defaultdict(lambda: collections.defaultdict(set))  # set -> expansion -> ids of its cards
+    numbers = collections.defaultdict(set)  # (set, expansion) -> products
     for card, references in ours:
-        for _, product in references:
+        for reference, product in references:
             if product:
-                used[product.expansion].add(card["id"])
-    foreign = {}  # expansion -> why
-    for e in sorted(used):
-        if e in in_english:
-            foreign[e] = f"expansion {e} at Cardmarket, which is the English one"
-        elif any(other < e and other not in foreign and len(used[e] & used[other]) > len(used[e]) * MOSTLY for other in used):
-            pass  # Most of these cards have a product in an earlier one too. So this one is for another version of them, such as the ones with a Poké Ball.
-        elif first := next((other for other in sorted(has) if other < e and other not in in_english and _alike(has[other], has[e])), None):
-            foreign[e] = f"expansion {e} at Cardmarket, which is a later one with the same cards as {first}"
-
-    homes = collections.defaultdict(collections.Counter)  # set -> expansion -> cards
-    for card, references in ours:
-        homes[card["set"]].update({p.expansion for _, p in references if p and p.expansion not in foreign})
-    home = {set_: min(count, key=lambda e: (-count[e], e)) for set_, count in homes.items() if count}
+                sets[card["set"]][product.expansion].add(card["id"])
+                numbers[card["set"], product.expansion].add(int(reference["id"]))
+    foreign, home = {}, {}  # (set, expansion) -> why, and set -> the expansion that most of its cards are in
+    for set_, used in sets.items():
+        whole, good = len(set().union(*used.values())), []
+        for e in sorted(used):
+            # Most cards of a later expansion can have a product in an earlier one too. Then it is for another version of them, such as the ones with a Poké Ball.
+            if e not in in_english and len(used[e]) > len(has[e]) * MOSTLY and any(len(used[e] & used[other]) > len(used[e]) * MOSTLY for other in good):
+                continue
+            its_cards = collections.Counter(products[n].card for n in numbers[set_, e]) if len(used[e]) > whole * MOSTLY else None
+            # A Chinese set can have the cards of several Japanese ones. So what our set has of it is compared too, and not only all of it.
+            first = next((other for other in sorted(has) if other < e and other not in in_english
+                          and (_alike(has[other], has[e]) or its_cards and _alike(has[other], its_cards))), None)
+            if e in in_english:
+                foreign[set_, e] = f"expansion {e} at Cardmarket, which is the English one"
+            elif first:
+                foreign[set_, e] = f"expansion {e} at Cardmarket, which is a later one with the same cards as {first}"
+            else:
+                good.append(e)
+        if good:
+            home[set_] = max(good, key=lambda e: len(used[e]))
 
     left, why = {}, collections.defaultdict(list)
     for card, references in ours:
@@ -99,8 +107,8 @@ def without_other_languages(cards: list, products: dict, english: frozenset) -> 
         for reference, p in references:
             if not p:
                 reason = "products that aren't in Cardmarket's list"
-            elif p.expansion in foreign:
-                reason = f"the products of another language ({foreign[p.expansion]})"
+            elif (card["set"], p.expansion) in foreign:
+                reason = f"the products of another language ({foreign[card['set'], p.expansion]})"
             elif p.expansion != its_home and not at_home and p.card in has[its_home]:
                 reason = f"products of another set or language (expansion {p.expansion} at Cardmarket, while the set is {its_home} and has those cards too)"
             else:

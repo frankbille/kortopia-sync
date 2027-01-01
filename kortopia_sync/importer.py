@@ -99,7 +99,7 @@ class Import:
         products, problem = expansions.fetch(self.folder, self.options.dry_run, os.environ.get("KORTOPIA_PRODUCTS_FILE") or expansions.URL)
         if not products or not self.catalog.english:
             problem = problem or "TCGdex has no products of English cards to compare with"
-            kept = {c["id"]: (self.there.get(c["id"]) or {}).get("references") for c in doubtful}
+            kept = {c["id"]: [r for r in self.there.get(c["id"], {}).get("references") or [] if r.get("version") in c.get("versions", [])] for c in doubtful}
             cards = [{k: v for k, v in {**c, "references": kept.get(c["id"], c.get("references"))}.items() if k != "references" or v} for c in self.catalog.cards]
             self.problems.append(f"Cardmarket's list of products: {problem}. Without it nobody can tell which products are in another language, so the Japanese cards keep "
                                  "the ones that the server has, and new cards have none. Run again later")
@@ -108,7 +108,8 @@ class Import:
                 self.problems.append(f"Cardmarket's list of products: {problem}. The one from last time was used. Run again later")
             cards, notes = expansions.without_other_languages(self.catalog.cards, products, self.catalog.english)
             for note in notes:
-                self.say(f"  {note}.")
+                if not self.only_set or note.startswith(self.only_set + ":"):
+                    self.say(f"  {note}.")
         self.catalog = self.catalog._replace(cards=cards)
 
     # Cards that were collected by hand ----------------------------------------------------------------------------------
