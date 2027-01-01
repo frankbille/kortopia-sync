@@ -11,6 +11,7 @@ What was chosen for the first version, why, and what was turned down. Looked up 
 | Cards from | TCGdex's repository as one file | 1 request, not 43,000 |
 | Prices from | Cardmarket's price file | Free, daily, in euro, and what the app uses |
 | Which product is which version | Worked out by the import, stored on the server as references | The price job then needs no card data |
+| Prices for graded cards from | PokeInvest, with a free key | Real sales for each company and grade, and it may be shown |
 | Old price files | All kept, packed | They can't be fetched again, and rules can turn out to be wrong |
 | The scanner's fingerprints | Made by the app's `cardtool`, built from a fixed commit | One copy of the code, and Git proves which |
 | Storage | Files in a folder | One writer and small amounts: a database would only be more to look after |
@@ -47,7 +48,7 @@ All the difficult rules are then in the import, in one file, and the price job o
 
 ## Prices
 
-- **Only Cardmarket.** Another source is a file like `cardmarket.py`, and a folder of its own beside `price-files/cardmarket`. Nothing more general was built, as nobody knows yet what another source looks like.
+- **Only Cardmarket**, for cards that aren't graded. Another source is a file like `cardmarket.py`, and a folder of its own beside `price-files/cardmarket`. Nothing more general was built, as nobody knows yet what another source looks like.
 - **TCGdex's API for prices** was turned down: a request per card, and its prices are from the same file.
 - **Chinese cards have no prices**, as the only product known is the Japanese card's.
 - **Japanese cards with the product of another language have none**, see [below](#products-of-another-language).
@@ -72,6 +73,43 @@ For [#21](https://github.com/frankbille/kortopia-sync/issues/21), looked at on 1
 | Looking in the price job | It would need the list and all cards every day, for something that only changes with an import |
 
 **What could go wrong:** a Japanese set that is printed again as a whole, with an expansion of its own, looks like another language. At Cardmarket there is one such pair, and TCGdex has no products for either. Its cards would have no price, and the import says so.
+
+## Prices for graded cards
+
+For [#22](https://github.com/frankbille/kortopia-sync/issues/22), 1 January 2027. The owner chose [PokeInvest](graded-prices.md) with a free key on 31 December 2026. How it works is in [ARCHITECTURE.md](ARCHITECTURE.md#prices-for-graded-cards).
+
+**The terms were read again on 1 January 2027.** The free key may [show the prices to an app's users and store them](https://www.pokeinvest.io/data/commercial-use), with the words "Prices by PokeInvest" and a link on the screen where they are. Passing on the raw data isn't allowed. We deliver one amount for each grade, and none of the sales behind it.
+
+| Question | Choice | Why, and what was turned down |
+|---|---|---|
+| Where TCGplayer's product numbers come from | The import delivers them as references, as it does Cardmarket's | TCGdex has them in the file we fetch already. Asking its API in the price job would be one more source to depend on. It gives 20,506 English and 6,707 Japanese cards a number. The phones fetch 27,213 changed cards once, 0.6 MB |
+| Two English cards with one number | Neither gets it | One of them is wrong. At Cardmarket it is on purpose, and stays |
+| A version whose sales could be mixed with another's | No price | A number that is shared and a printing that isn't listed by itself look the same as one that nobody sold. It is also so for a version whose product we don't know. 29,743 of the 32,861 English versions with a number can be told apart, and 7,465 of the 7,567 Japanese. Without the rule about unknown products it would be 31,211 and 7,473. Among those shut out are the 1st edition and shadowless cards of the first set |
+| Many cards that lose their number or get another on one day | The prices stay, and the run fails | An older import is a likelier reason than that all those numbers were wrong. `--trust` is for when it is right |
+| A source that suddenly has nothing for many cards that had prices | The prices stay, and the run fails | An address or a name that has changed looks the same as cards without sales. Many is more than 2 cards, and more than a tenth. So with 1 or 2 graded cards, two lookups a week apart are all there is to go by |
+| The limit on sales | 3 sales, the newest within 180 days | It is what the source itself needs for a middle price, and cost nothing more in the test below. Under 3 sales it only has the last one. 5 sales within 90 days would have left 203 grades instead of 372, for little: the newest sale is more than half off the middle price for 15% of the grades with 5 sales or more, and for 20% of those with 3 or 4 |
+| Lookups a month | 450 of 500 | 50 are for trying things out by hand |
+| How often | A week | The source uses sales of the last 14 days at the least, and only 40% of those on eBay have reached it within a week. So a price hardly moves in less time |
+| A card that isn't there, or has no price | Again after 30 days | It would otherwise use as many lookups as one that has |
+| New cards | At once, before all others | Somebody has just added it, and waits |
+| A 10 from Beckett | Left out | Beckett has two kinds of 10, and it doesn't say which |
+| CGC 9.5 | Left out | Before 2023 that label said Gem Mint, which is the 10 of today. Now it is a lower grade. The sales of both are in one price |
+| Authentic | Left out | It doesn't say if the card was altered, and the server has a code for each |
+| The lowest and highest sale | Not delivered | One odd sale decides them |
+
+**Tried with real cards on 1 January 2027**, with 49 lookups: 28 English and 11 Japanese cards, chosen because people are likely to have them graded, and to have versions of many kinds.
+
+| | English | Japanese |
+|---|---|---|
+| Cards | 28 | 11 |
+| Found, in one version or more | 23 | 8 |
+| With a price | 22 | 6 |
+| Versions, and those with a price | 40, 30 | 12, 6 |
+
+- The answers had 784 prices for grades that we know. 372 were a middle price, and 412 only a last sale, which is left out.
+- Leaving out CGC 9.5 cost 32 more, and BGS 10 cost 8. 34 were of SGC, which the server doesn't know.
+- No card got the price of another card or printing. One Japanese product number led to the Poke Ball version while ours is the ordinary reverse one. The rule about printings stopped it.
+- Old Japanese cards have no number printed on them. The source and TCGdex number them differently, so they get no price.
 
 ## Pictures: which other sources there are
 

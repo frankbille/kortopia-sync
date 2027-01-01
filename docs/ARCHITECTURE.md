@@ -9,11 +9,12 @@ A folder of cards    ──> import (Mac) ──> cards collected by hand ──
 5 picture sources    ──> import (Mac) ──> pictures ─────────────────────┼──> Kortopia server
 the app's cardtool   ──> import (Mac) ──> fingerprints of the pictures ─┤
 Cardmarket's list    ──> import (Mac) ──> only says which products are wrong
-Cardmarket's file    ──> prices (Coolify) ──> prices ───────────────────┘
-                              ^── cards and references, from the server
+Cardmarket's file    ──> prices (Coolify) ──> prices ───────────────────┤
+PokeInvest           ──> prices (Coolify) ──> prices for graded cards ──┘
+                              ^── cards and references, and which graded cards are needed, from the server
 ```
 
-The two share nothing but the server. A card's **references** say which Cardmarket product each of its versions is. The import works them out and
+The two share nothing but the server. A card's **references** say which product each of its versions is, at Cardmarket and at TCGplayer. The import works them out and
 delivers them with the card, and the price job reads them back. So the container needs no list of cards, and a new set gets prices as soon as it is imported.
 
 ## The files
@@ -26,6 +27,8 @@ delivers them with the card, and the price job reads them back. So the container
 | `files.py` | Files that are whole or not there, and the lock |
 | `prices.py` | The daily job: fetch, keep, deliver, and catch up earlier days |
 | `cardmarket.py` | The price file, and what a version costs |
+| `graded.py` | The part about graded cards: what to look up, how often, what is remembered, and delivering it |
+| `pokeinvest.py` | How PokeInvest answers, **which of its cards and grades are ours**, and which prices are good enough |
 | `printings.py` | A card's versions, and which product belongs to which. **The price rules** |
 | `literals.py` | Reads the data out of TCGdex's TypeScript files, without running them |
 | `tcgdex.py` | Sets and cards from TCGdex's repository |
@@ -37,7 +40,7 @@ delivers them with the card, and the price job reads them back. So the container
 | `fingerprints.py` | Building the app's `cardtool`, and having it make the scanner's fingerprints |
 | `importer.py` | The import: compares with the server, asks before removing, delivers |
 
-The image only has the first seven, without `printings.py`. `.dockerignore` lists them: a new file for the price job must be added there.
+The image only has the first nine, without `printings.py`. `.dockerignore` lists them: a new file for the price job must be added there.
 
 ## Ids
 
@@ -130,10 +133,63 @@ It says when Cardmarket has 20 or more single cards that no card on the server p
 **When it fails** (exit code 1): the file couldn't be fetched or used, the server couldn't be reached or refused something, the newest file is 3 days old, or the server has no cards or no references. The parts don't stop each other: without a new file, the days we have are still delivered.
 A server without cards is a failure because it is one: somebody has to run the import. The price file is kept all the same, and the prices come for that day later.
 
+## Prices for graded cards
+
+A card in a grading company's case sells for something else than the card alone. `graded.py` runs at the end of the price job, after the ordinary prices are delivered. Without `KORTOPIA_POKEINVEST_KEY` it isn't run at all.
+The server says which cards somebody has graded, [PokeInvest](https://www.pokeinvest.io/developers) is asked about each, and all grades in the answer are delivered, in US dollars, as the source `pokeinvest`. A server that doesn't know such prices answers 404: then it is skipped.
+
+**Which card.** PokeInvest is asked by the card's product number at TCGplayer, which the import takes from TCGdex. Ordinary, reverse and 1st edition cards often share one number. So all of this has to fit, or there is no price:
+
+1. the product number in the answer;
+2. the language: the name of a Japanese set says "Japanese", and that of an English one names no language. Cards in other languages are never matched;
+3. the card's number, as `009`, `9` and `9/SM-P` are the same;
+4. for English cards, the name: all words of the shorter one are in the other, apart from those that say little, as `ex` and `V`. The Japanese ones have their names in English there;
+5. the printing. PokeInvest writes it in brackets, as in `Pebblit [Reverse Holo] #7`, and lists the others with the same number. Exactly one must be ours:
+
+| Our version | In brackets |
+|---|---|
+| `normal` | Nothing |
+| `holo` | Nothing, or Holo. Only Holo if `normal` has the same product |
+| `reverse`, and a pattern or the set's logo if it is the only reverse one in that product | Reverse Holo |
+| `reverse-pokeball`, `reverse-masterball`, `holo-cosmos` | Poke Ball, Master Ball, Cosmos Holo |
+| `holo-rainbow`, `holo-gold`, if it is the card's only version | Nothing, or Holo, and no other printing is listed |
+| `normal-1st-edition`, `holo-1st-edition`, with `shadowless` too | 1st Edition |
+| `normal-shadowless`, `holo-shadowless` | Shadowless |
+| Anything else, such as stamps | Not known, so it isn't looked up |
+
+Every other version of ours that has the same product, or none that we know, must also be listed by itself, and under something else. Otherwise its sales could be among those of this one. A ball pattern only needs that of other versions with the same ball, such as a stamped one, as nothing else is called that. A printing that is named outside the brackets, as in `Pebblit 1st Edition #7`, is never used.
+If ours is another than the one in the answer, a second lookup by PokeInvest's own id gets it. That id is remembered, so the next time takes one.
+
+**Which grade.** `GRADES` in `pokeinvest.py`, one company at a time. Left out: CGC 9.5, BGS 10, Authentic and companies that the server doesn't know. [DECISIONS.md](DECISIONS.md#prices-for-graded-cards) says why.
+
+**Which prices.** The middle price of 3 sales or more, the newest at most 180 days old. Each day, a price whose newest sale has become older than that is taken away, also without a new lookup.
+
+**The lookups.** 450 a month at the most, of the 500 in the plan.
+
+- Each one is counted in the folder before it is made. Each answer also says how many are used, and the higher number counts. So a lost folder, a run that was stopped or a try by hand with the same key doesn't break the limit.
+- Cards that were never looked up come first, as many as there are lookups for. Then cards without a price, after 30 days, and then the others after 7 days, the oldest first. Those share what is left of the month evenly over its days.
+- Their month begins on the 1st, but they don't say in which time zone. Ours begins at noon UTC.
+- After a 429 that says that all are used, nothing is asked again that month. Any other 429 only stops that run.
+- A new card whose answer can't be used waits a week, and one that the connection was lost for waits a day. After that such new cards come last, so that they don't keep the others from being looked up.
+- No request is made a second time by itself, as it would count.
+
+**What is remembered**, in `graded/pokeinvest.json`: the count, and for each card what it was looked up by, when, its prices, and which grades the server was given. An answer is kept before the next lookup, and delivered at the end with the day it was looked up. If the file is lost, the cards are looked up
+again. For each grade that somebody has and that has no price, the server is told so once, as it may still have an old one. What can then not be taken away is an old price for a grade that nobody has now, or for a card without a product.
+
+**Taking away.** A grade that is gone goes at once. If all of a card's prices are gone, they stay until the next lookup says the same, a week later: the source may have a fault. A card whose product number is another one or gone loses its prices at once, as they were of something else.
+The same goes when other versions that its sales could be mixed with have come to share its product.
+If that happens to more than a tenth of the cards with prices on one day, and more than 2, their prices stay and the run fails: an older version of the import may have been run.
+The same limit goes for cards that the source suddenly has nothing for: with more, all of them stay and the run fails until it has something again, as it is likelier that the source has changed. No price goes before a new lookup after that. In both cases `--trust` takes the prices away after all: in the second case those of the cards that are in doubt so far. If no card on the server has a number, nothing is changed.
+
+**When it fails**, the ordinary prices are already delivered, and the run ends as failed: no connection, a key that isn't taken, an answer that can't be used, a stop that came too early, or a server that refuses something. Answers that can't be used change nothing, and after 3 in a row the source is left alone that day.
+Coolify turns a task off when it fails 10 times in a row, and the ordinary prices would stop with it. So every 7th failure in a row of this part is said, but doesn't count.
+
+**What the source gets to know**: the product numbers, the key and the address of the machine. The `User-Agent` is `price-sync`. The log has only numbers, and never says which cards somebody has.
+
 ## The import
 
 1. **Cards.** The packed TCGdex repository is one file of 15 MB. It is parsed as data and never run. The result is compared with `GET /ingest/cards`, and only the differences are sent.
-2. **Removals.** What the server has and TCGdex doesn't is shown, and you are asked. The same for cards that would lose a version, or the product of a version: a copy in a portfolio would lose its price.
+2. **Removals.** What the server has and TCGdex doesn't is shown, and you are asked. The same for cards that would lose a version, or the product of a version at one of the two shops: a copy in a portfolio would lose its price.
    If you say no, those cards stay just as they are, and the rest is delivered. Nobody to ask, or more than 10 percent of a language (and more than 20 cards): not done, and the run fails and says how to do it.
    A [product of another language](#products-of-another-language) that is left out is such a loss, so it is asked about the first time.
    With `--set`, the tenth is of that set alone, so a whole set that loses its prices is refused there. Run it without `--set`.
@@ -285,6 +341,7 @@ Without Apple's command line tools, or on Linux, the import says that the finger
 - `scripts/tryout.py <image>`: both jobs against the server's published image and a PostgreSQL of its own, with invented data and sources. It covers what the pretend server can't: that the real one takes what we send.
 - `scripts/check_no_data.py`: looks at every file in the history. It is the first step on GitHub. Of `.json` files it allows only `cardcorpus.json`, and `renovate.json` while it is small.
 - For trying by hand without the real sources: `KORTOPIA_PRICE_FILE`, `KORTOPIA_PRODUCTS_FILE` and `KORTOPIA_CARDS_FILE` are addresses to use in place of Cardmarket's two files and TCGdex's.
+- `KORTOPIA_POKEINVEST_ADDRESS` is the same for graded cards, in place of PokeInvest.
 - After a change to the price rules, compare with the app on real cards, on your own machine, and delete the data afterwards.
 
 Measured on 28 December 2026 with all four languages:
@@ -317,6 +374,8 @@ Measured on 31 December 2026 with a folder of 13,678 cards in 140 sets, 3.9 GB, 
 - **Cardmarket's numbers are JSON on one line.** The file is read product by product, as all of it as objects takes ten times the memory. The text around the products is checked, so a change of shape is found.
 - **A price that was wrong is taken away on all kept days**, with a line without amounts for each. The server then has an empty price for those days, so the value over time no longer counts it on any of them, and the phones hear of it.
   The price files are still there, so nothing is lost if the rule was wrong.
+- **PokeInvest's product numbers aren't a key.** TCGplayer has one for several printings. An answer without a second look at the printing would give the ordinary card's price to the reverse one.
+- **A lookup that is lost is used all the same.** So nothing may ask twice, and the connection isn't kept: a dead one would cost a lookup.
 - **The sync key can't read prices from the server.** `delivered` is the only record of what was sent. If all of it is lost, the days are sent again, but an old price that no longer exists can't be taken away.
 - **Coolify's scheduled task** is stopped by a new deployment, and it doesn't stop the program when its own timeout runs out. A lock makes sure that two runs never use one folder.
 - **Coolify's proxy** wants a delivery within 60 seconds. Therefore pictures go at most 15 MB at a time.

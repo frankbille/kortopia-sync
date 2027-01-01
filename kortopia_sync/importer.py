@@ -93,14 +93,15 @@ class Import:
 
     def _leave_out_other_languages(self) -> None:
         """TCGdex sometimes gives a card the product of the same card in another language. No price is better than that one's."""
-        doubtful = [c for c in self.catalog.cards if c["id"].startswith(expansions.LANGUAGE + "/") and c.get("references")]
+        doubtful = [c for c in self.catalog.cards if expansions.is_doubtful(c)]
         if not doubtful:
             return
         products, problem = expansions.fetch(self.folder, self.options.dry_run, os.environ.get("KORTOPIA_PRODUCTS_FILE") or expansions.URL)
         if not products or not self.catalog.english:
             problem = problem or "TCGdex has no products of English cards to compare with"
-            kept = {c["id"]: [r for r in self.there.get(c["id"], {}).get("references") or [] if r.get("version") in c.get("versions", [])] for c in doubtful}
-            cards = [{k: v for k, v in {**c, "references": kept.get(c["id"], c.get("references"))}.items() if k != "references" or v} for c in self.catalog.cards]
+            kept = {c["id"]: [r for r in self.there.get(c["id"], {}).get("references") or []
+                              if r["source"] == "cardmarket" and r.get("version") in c.get("versions", [])] for c in doubtful}
+            cards = [expansions.with_references(c, kept[c["id"]]) if c["id"] in kept else c for c in self.catalog.cards]
             self.problems.append(f"Cardmarket's list of products: {problem}. Without it nobody can tell which products are in another language, so the Japanese cards keep "
                                  "the ones that the server has, and new cards have none. Run again later")
         else:
@@ -535,8 +536,8 @@ def _loses(line: dict, there: Optional[dict]) -> set:
     """The versions that a card on the server would no longer have, or have no product for."""
     if not there or there.get("removed"):
         return set()
-    products = lambda card: {r.get("version") for r in card.get("references") or []}
-    return {v for v in set(there.get("versions") or []) - set(line.get("versions") or []) | products(there) - products(line) if v}
+    products = lambda card: {(r.get("source"), r.get("version")) for r in card.get("references") or []}
+    return {v for v in set(there.get("versions") or []) - set(line.get("versions") or []) | {v for _, v in products(there) - products(line)} if v}
 
 
 def _what_it_takes(deliver, lines: list) -> list:

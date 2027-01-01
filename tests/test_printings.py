@@ -153,6 +153,61 @@ class Languages(unittest.TestCase):
             self.assertEqual(refs(f"{language}/old1-001", [v("normal", 1)]), [])
 
 
+def both(kind="normal", cardmarket=None, tcgplayer=None, **more):
+    """A variant with its products at the two shops."""
+    value = v(kind, **more)
+    shops = {name: number for name, number in (("cardmarket", cardmarket), ("tcgplayer", tcgplayer)) if number}
+    if shops:
+        value["thirdParty"] = shops
+    return value
+
+
+def tcgplayer(card_id, variants, whole=None):
+    card = {"variants": variants, **({"thirdParty": {"tcgplayer": whole}} if whole else {})}
+    found = printings.printings(card, card_id.rsplit("-", 1)[0])
+    return printings.tcgplayer_references(card_id, found, printings.product(card, "tcgplayer"))
+
+
+class TCGplayer(unittest.TestCase):
+    def test_each_version_has_its_product(self):
+        self.assertEqual(tcgplayer("en/moss1-1", [both("normal", tcgplayer=1), both("reverse", tcgplayer=2), both("holo", tcgplayer=3, stamp="staff")]),
+                         [("normal", 1), ("reverse", 2), ("holo-staff", 3)])
+
+    def test_several_versions_with_one_product_all_get_it(self):
+        variants = [both("normal", tcgplayer=1), both("reverse", tcgplayer=1), both("normal", tcgplayer=1, stamp="1st-edition")]
+        self.assertEqual(tcgplayer("en/old1-1", variants), [("normal", 1), ("reverse", 1), ("normal-1st-edition", 1)])
+
+    def test_the_product_on_the_card(self):
+        variants = [v("normal"), v("reverse"), v("normal", stamp="1st-edition"), v("reverse", foil="cosmos"), v("normal", stamp="staff"),
+                    v("holo", subtype="shadowless")]
+        for card_id in ("en/sv99-001", "en/old1-1"):
+            with self.subTest(card_id):
+                self.assertEqual(tcgplayer(card_id, variants, whole=9), [("normal", 9), ("reverse", 9), ("normal-1st-edition", 9)])
+
+    def test_not_the_cards_own_when_a_variant_has_one(self):
+        self.assertEqual(tcgplayer("en/sv99-001", [both("normal", tcgplayer=1), v("reverse")], whole=9), [("normal", 1)])
+
+    def test_a_cardmarket_product_on_a_variant_does_not_count(self):
+        self.assertEqual(tcgplayer("en/sv99-001", [v("normal", 1)], whole=9), [("normal", 9)])
+
+    def test_one_version_with_two_products_gets_none(self):
+        variants = [both("normal", tcgplayer=1), both("normal", tcgplayer=2), both("reverse", tcgplayer=3)]
+        self.assertEqual(tcgplayer("en/sv99-001", variants), [("reverse", 3)])
+
+    def test_chinese_has_none(self):
+        for language in ("zh-tw", "zh-cn"):
+            self.assertEqual(tcgplayer(f"{language}/sv99-001", [both("normal", tcgplayer=1)]), [])
+            self.assertEqual(tcgplayer(f"{language}/sv99-001", [v("normal")], whole=2), [])
+
+    def test_cardmarkets_are_the_same_with_and_without(self):
+        for card_id in ("en/sv99-001", "en/old1-1", "en/ex12-1", "ja/moss1-1"):
+            with self.subTest(card_id):
+                variants = [v("normal", 1), v("reverse"), v("holo", 2, stamp="1st-edition"), v("holo", stamp="set-logo")]
+                with_them = [{**one, "thirdParty": {**one.get("thirdParty", {}), "tcgplayer": 50 + n}} for n, one in enumerate(variants)]
+                for whole in (None, 9):
+                    self.assertEqual(refs(card_id, with_them, whole=whole), refs(card_id, variants, whole=whole))
+
+
 class SwappedBalls(unittest.TestCase):
     CARD = "en/sv10.5w-002"
 

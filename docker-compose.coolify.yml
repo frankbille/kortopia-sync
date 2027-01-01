@@ -8,6 +8,7 @@ services:
     environment:
       KORTOPIA_SERVER: ${KORTOPIA_SERVER:?}
       KORTOPIA_SYNC_KEY: ${KORTOPIA_SYNC_KEY:?}
+      KORTOPIA_POKEINVEST_KEY: ${KORTOPIA_POKEINVEST_KEY:-} # prices for graded cards. Without it there are none
     volumes:
       - prices:/data
     read_only: true

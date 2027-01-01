@@ -1,4 +1,4 @@
-"""The versions of a card, and which Cardmarket product each version's price is. Used by the import; docs/ARCHITECTURE.md has the rules in words.
+"""The versions of a card, and which product each version is at Cardmarket and TCGplayer. Used by the import; docs/ARCHITECTURE.md has the rules in words.
 
 For English cards the result must be what the app does today: `versions` in its Tools/tcgdex.py, and TCGdexPriceSource.swift with TCGdexOlderPrices.swift.
 """
@@ -37,6 +37,7 @@ class Printing(NamedTuple):
     stamps: tuple = ()
     product: Optional[int] = None  # at Cardmarket
     has_products: bool = False  # at any shop
+    tcgplayer: Optional[int] = None  # the product there
 
     @property
     def version(self) -> str:
@@ -50,8 +51,8 @@ class Reference(NamedTuple):
     product: int
 
 
-def product(thing: dict) -> Optional[int]:
-    number = (thing.get("thirdParty") or {}).get("cardmarket")
+def product(thing: dict, shop: str = "cardmarket") -> Optional[int]:
+    number = (thing.get("thirdParty") or {}).get(shop)
     return number if isinstance(number, int) and number > 0 else None
 
 
@@ -76,6 +77,7 @@ def printings(card: dict, set_id: str) -> list[Printing]:
             stamps=tuple(s.replace(" ", "-").lower() for s in v.get("stamp") or [] if s != EVERY_CARD_HAS_IT),
             product=product(v),
             has_products=bool(v.get("thirdParty")),
+            tcgplayer=product(v, "tcgplayer"),
         )
         for v in listed if (v.get("size") or "standard") == "standard"
     ]
@@ -100,6 +102,24 @@ def references(card_id: str, rarity: Optional[str], found: list[Printing], whole
             right = {"reverse-pokeball": max(balls.values()), "reverse-masterball": min(balls.values())}
             result = [Reference(r.version, right.get(r.version, r.product)) for r in result]
     return list(dict.fromkeys(result))
+
+
+def tcgplayer_references(card_id: str, found: list[Printing], whole: Optional[int]) -> list[Reference]:
+    """Which product each version is at TCGplayer. Prices for graded cards are looked up by it. `whole` is the product that is on the card itself.
+
+    An ordinary, a reverse and a 1st edition version often share one there, and then each of them has it. So the number alone doesn't say which version
+    something is about: whoever uses it has to find that out.
+    """
+    if card_id.split("/")[0] in WITHOUT_PRICES:
+        return []
+    if any(p.tcgplayer for p in found):
+        whole = None
+    products = defaultdict(set)
+    for p in found:
+        number = p.tcgplayer or (whole if not p.foil and not p.subtype and set(p.stamps) <= {FIRST} else None)
+        if number:
+            products[p.version].add(number)
+    return [Reference(version, numbers.pop()) for version, numbers in products.items() if len(numbers) == 1]
 
 
 def _modern(found: list[Printing], whole: Optional[int]) -> list[Reference]:

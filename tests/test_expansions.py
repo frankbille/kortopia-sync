@@ -255,6 +255,37 @@ class English(Case):
         self.assertNotIn("/products.json", [path for _, path, *_ in self.web.requests])
 
 
+def two_shops(at_cardmarket, at_tcgplayer):
+    return [{"type": "normal", "thirdParty": {"cardmarket": at_cardmarket, "tcgplayer": at_tcgplayer}}]
+
+
+class TCGplayer(Case):
+    def references(self, card_):
+        return [(r["source"], r["id"]) for r in self.server.cards[card_].get("references", [])]
+
+    def test_its_products_stay_when_cardmarkets_go(self):
+        # 201 to 210 are a later twin in Cardmarket's list, and as TCGplayer's numbers that says nothing.
+        self.tcgdex(koke1=[two_shops(201 + n, 211 - n - 1) for n in range(10)])
+        self.ok()
+        for n in range(10):
+            self.assertEqual(self.references(f"ja/koke1-{n + 1}"), [("tcgplayer", str(210 - n))])
+
+    def test_its_numbers_are_not_looked_up(self):
+        """Neither one that is in the English expansion, nor one that isn't in the list."""
+        self.list({5: of(7001), 10: EARLIER})
+        self.tcgdex(koke1=[two_shops(101, 7001), two_shops(102, 55555), *[two_shops(103 + n, 201 + n) for n in range(8)]])
+        self.ok()
+        for n, at_tcgplayer in enumerate([7001, 55555, *range(201, 209)]):
+            self.assertEqual(self.references(f"ja/koke1-{n + 1}"), [("cardmarket", str(101 + n)), ("tcgplayer", str(at_tcgplayer))])
+        self.assertFalse([line for line in self.said if "ja/koke1:" in line], self.said)
+
+    def test_the_list_is_not_fetched_for_tcgplayer_alone(self):
+        self.tcgdex(koke1=[[{"type": "normal", "thirdParty": {"tcgplayer": 201 + n}}] for n in range(10)])
+        self.ok()
+        self.assertNotIn("/products.json", [path for _, path, *_ in self.web.requests])
+        self.assertEqual(self.references("ja/koke1-1"), [("tcgplayer", "201")])
+
+
 class TheList(Case):
     def setUp(self):
         super().setUp()

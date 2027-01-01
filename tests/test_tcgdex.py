@@ -173,6 +173,47 @@ class CardLines(unittest.TestCase):
         self.assertEqual(japanese["ja/moss1-3"]["references"], [{"source": "cardmarket", "id": "501", "version": "normal"}])
 
 
+def both_shops(in_cardmarket=None, in_tcgplayer=None, **more):
+    shops = {name: number for name, number in (("cardmarket", in_cardmarket), ("tcgplayer", in_tcgplayer)) if number}
+    return card(thirdParty=shops, **more)
+
+
+def koke(cards):
+    return series("Koke", [cards_set("Koke", "moss1", cards, name={"ja": "コケ"})], asian=True, name={"ja": "コケ"})
+
+
+def shops(catalog):
+    return {c["id"].rsplit("-", 1)[1]: [(r["source"], r["id"]) for r in c.get("references", [])] for c in catalog.cards}
+
+
+class TwoShops(unittest.TestCase):
+    def test_references_to_both_and_cardmarket_first(self):
+        found = read([moss({"1": both_shops(500, 600)})]).cards[0]["references"]
+        self.assertEqual(found, [{"source": "cardmarket", "id": "500", "version": "normal"}, {"source": "tcgplayer", "id": "600", "version": "normal"}])
+
+    def test_two_english_cards_with_one_tcgplayer_product(self):
+        catalog = read([moss({"1": both_shops(500, 600), "2": both_shops(500, 600), "3": both_shops(None, 601), "4": both_shops(None, 601)})])
+        self.assertEqual(shops(catalog), {"1": [("cardmarket", "500")], "2": [("cardmarket", "500")], "3": [], "4": []})
+        self.assertNotIn("references", by_id(catalog)["en/moss1-3"])
+
+    def test_the_same_number_at_the_two_shops(self):
+        for language, repository in (("en", moss), ("ja", koke)):
+            with self.subTest(language):
+                cards = {"1": both_shops(500, None, name={language: "x"}), "2": both_shops(None, 500, name={language: "x"})}
+                self.assertEqual(shops(read([repository(cards)], [language])), {"1": [("cardmarket", "500")], "2": [("tcgplayer", "500")]})
+
+    def test_the_product_of_an_unreadable_card_counts_for_its_own_shop(self):
+        for shop, left in (("tcgplayer", {"1": [("cardmarket", "500")], "3": [("tcgplayer", "501")]}),
+                           ("cardmarket", {"1": [("tcgplayer", "500")], "3": [("tcgplayer", "501")]})):
+            with self.subTest(shop):
+                cards = {"1": both_shops(500, 500, name={"ja": "x"}), "3": both_shops(None, 501, name={"ja": "x"}),
+                         "2": f"const card: Card = {{name: makeName(), thirdParty: {{{shop}: 500}}}}\nexport default card\n"}
+                self.assertEqual(shops(read([koke(cards)], ["ja"])), left)
+
+    def test_the_products_of_english_cards_are_cardmarkets(self):
+        self.assertEqual(read([moss({"1": both_shops(500, 600)})]).english, {500})
+
+
 class Broken(unittest.TestCase):
     def test_one_unreadable_card_is_broken_and_not_gone(self):
         catalog = read([moss({"1": card(), "2": BROKEN})])
