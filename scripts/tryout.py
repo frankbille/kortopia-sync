@@ -73,8 +73,9 @@ def step(text):
     print(f"ok  {text}  ({time.monotonic() - START:.0f} s)", flush=True)
 
 
-def cards(more=False, moss2=()):
-    """What the pretend TCGdex has. Later there is one card more, and then the numbers `moss2` of a set that somebody collected by hand."""
+def cards(more=False, moss2=(), japanese=201):
+    """What the pretend TCGdex has. Later there is one card more, and then the numbers `moss2` of a set that somebody collected by hand.
+    `japanese` is the product that it gives the Japanese card."""
     product = lambda n: {"thirdParty": {"cardmarket": n}}
     moss = {"1": repository.card("Pebblit", variants=[{"type": "normal", **product(101)}, {"type": "reverse", **product(101)}]),
             "2": repository.card("Fernling", variants=[{"type": "holo", **product(102)}, {"type": "holo", "stamp": ["staff"], **product(102)}])}
@@ -83,7 +84,7 @@ def cards(more=False, moss2=()):
     both = lambda name: {"ja": name + "リ", "zh-tw": name + "貝"}
     return repository.pack([
         repository.series("Hollow", [repository.cards_set("Moss Hollow", "moss1", moss)]),
-        repository.series("H", [repository.cards_set("H1", "H1", {"001": repository.card(both("Pebb"), variants=[{"type": "normal", **product(201)}])},
+        repository.series("H", [repository.cards_set("H1", "H1", {"001": repository.card(both("Pebb"), variants=[{"type": "normal", **product(japanese)}])},
                                                      name=both("Moss"))], name=both("Hollow"), asian=True),
         repository.series("K", [repository.cards_set(code, code, {n: repository.card({"zh-cn": by_hand.name_of(code, n)}, illustrator="Test Painter") for n in numbers},
                                                      name={"zh-cn": by_hand.SET_NAMES[code]}) for code, numbers in (("FERN1C", ("001",)), ("MOSS1C", moss2))],
@@ -158,13 +159,16 @@ def go():
 
     # In the first days the prices are fetched and kept, although there are no cards yet.
     WEB.paths["/prices.json"] = pretend.price_file(YESTERDAY.isoformat(), {
-        101: {"trend": 0.25, "low": 0.02, "trend-holo": 1.1, "low-holo": 0.4}, 102: {"trend": 4.5, "low": 1, "trend-holo": 99}, 103: {"trend": 7}, 201: {"trend": 3}})
+        101: {"trend": 0.25, "low": 0.02, "trend-holo": 1.1, "low-holo": 0.4}, 102: {"trend": 4.5, "low": 1, "trend-holo": 99}, 103: {"trend": 7},
+        201: {"trend": 3}, 202: {"trend": 9}})
     sync("health", code=1, says=["No prices have been delivered yet"])
     sync("prices", code=1, says=["The server has no cards yet"])
     step("without cards it fails, and keeps the price file")
 
     with tempfile.TemporaryDirectory() as folder:
         WEB.paths["/cards.tar.gz"] = cards()
+        # 202 is a later expansion with the same card as 201's: another language's. 5 is the English one.
+        WEB.paths["/products.json"] = pretend.product_list({5: {101: 801, 102: 802, 103: 803}, 10: {201: 901}, 20: {202: 901}})
         WEB.paths["/index.json"] = json.dumps({"en": {"hollow": {"moss1": {"1": ["x"], "2": ["x"]}}}, "ja": {"koke": {"KOKE0": {"1": ["x"]}}}}).encode()
         for n in ("1", "2"):
             for size in ("high", "low"):
@@ -200,7 +204,8 @@ def go():
         sync("health", says=["OK"])
         step("the prices of the kept file, each on the right version, and nothing the second time")
 
-        WEB.paths["/prices.json"] = pretend.price_file(TODAY.isoformat(), {101: {"trend": 0.3}, 102: {"trend": 5}, 103: {"trend": 8}, 201: {"trend": 3}, 900: {}})
+        WEB.paths["/prices.json"] = pretend.price_file(TODAY.isoformat(), {
+            101: {"trend": 0.3}, 102: {"trend": 5}, 103: {"trend": 8}, 201: {"trend": 3}, 202: {"trend": 9}, 900: {}})
         sync("prices", says=["1 no longer have a price", "Cardmarket has 1 single cards", "OK"])
         assert price("en/moss1-1", "normal") == (30, None, TODAY.isoformat()) and price("en/moss1-1", "reverse")[:2] == (None, None)
         step("a new day, and a price that is gone")
@@ -211,6 +216,21 @@ def go():
         points = call("/cards/en/moss1-3/prices/history", key=ADMIN)["series"][0]["points"]
         assert [(p["day"], p["market"]) for p in points] == [(YESTERDAY.isoformat(), 700), (TODAY.isoformat(), 800)], points
         step("a new card gets its price in the next run, also for the day before")
+
+        def japanese_history():
+            points = call("/cards/ja/H1-001/prices/history", key=ADMIN)["series"][0]["points"]
+            return [(p["day"], p.get("market")) for p in points]
+
+        WEB.paths["/cards.tar.gz"] = cards(more=True, japanese=202)
+        said = bring_in(Path(folder), agree=True)
+        assert "ja/H1: TCGdex gives 1 cards" in said, said
+        sync("prices", says=["OK"])
+        assert price("ja/H1-001", "normal")[:2] == (None, None) and japanese_history() == [(YESTERDAY.isoformat(), None), (TODAY.isoformat(), None)]
+        WEB.paths["/cards.tar.gz"] = cards(more=True)
+        bring_in(Path(folder))
+        sync("prices", says=["OK"])
+        assert price("ja/H1-001", "normal") == (300, None, TODAY.isoformat()) and japanese_history() == [(YESTERDAY.isoformat(), 300), (TODAY.isoformat(), 300)]
+        step("a Japanese card with another language's product has no price on any day, and gets it back when TCGdex is right")
 
         collected = by_hand.Cards(Path(folder) / "collected")
         for shade, number in enumerate(("001", "002", "WAT", "NaN1")):
@@ -271,6 +291,7 @@ def everywhere(self):
 ThreadingHTTPServer.server_bind = everywhere
 WEB = pretend.PretendWeb()
 os.environ["KORTOPIA_CARDS_FILE"] = WEB.url + "/cards.tar.gz"
+os.environ["KORTOPIA_PRODUCTS_FILE"] = WEB.url + "/products.json"
 pictures.SOURCES = {"tcgdex": pictures.Source("tcgdex", WEB.url, 4, 0)}
 pictures.jpeg = lambda content, kind: content  # the server takes PNG, and not every machine can convert it
 os.environ["KORTOPIA_SHARED"] = "/there-is-no-such-folder"  # the pretend cardtool needn't wait for the app's own

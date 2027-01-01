@@ -51,6 +51,7 @@ The next time, only what is new is fetched and sent: without anything new that i
 
 - **You can stop it** with Ctrl-C, close the lid or lose the connection. It waits up to 2 hours for a connection, and otherwise goes on where it was when you start it again.
 - **Before a card is removed, or loses a version or its price,** it shows what, and asks. More than a tenth of a language is refused, as something is then probably wrong at the source.
+- **It may say that TCGdex gives cards the products of another language.** Those cards get no price until TCGdex is right, and it comes back by itself with a later import. If nobody has told TCGdex yet, make an [issue](https://github.com/tcgdex/cards-database/issues) there.
 - It ends with `OK`, or with `FAILED:` and what went wrong. What could be delivered was delivered.
 
 | Option | What it does |

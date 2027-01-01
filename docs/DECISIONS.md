@@ -50,7 +50,28 @@ All the difficult rules are then in the import, in one file, and the price job o
 - **Only Cardmarket.** Another source is a file like `cardmarket.py`, and a folder of its own beside `price-files/cardmarket`. Nothing more general was built, as nobody knows yet what another source looks like.
 - **TCGdex's API for prices** was turned down: a request per card, and its prices are from the same file.
 - **Chinese cards have no prices**, as the only product known is the Japanese card's.
+- **Japanese cards with the product of another language have none**, see [below](#products-of-another-language).
 - **A failure is a failure.** An empty server, or a file with a price for none of its cards, ends the price job with an error, since the prices aren't there and somebody must do something.
+
+### Products of another language
+
+For [#21](https://github.com/frankbille/kortopia-sync/issues/21), looked at on 1 January 2027. How it works is in [ARCHITECTURE.md](ARCHITECTURE.md#products-of-another-language).
+
+**What was counted.** 11,012 Japanese cards in 94 sets have a product. Each set has an expansion of its own at Cardmarket, and two sets have a second one for other versions of the same cards. None is shared with English.
+
+- **The rule takes the price from 173 cards in one set, `ja/M6a`**, and from no other card. That is so for any limit from 40 to 100 percent of the same cards, so 80 isn't a fine line.
+- **Compared with CardCorpus**, which says the language of most products: 11,287 of the 11,554 Japanese references are right, the 173 are simplified Chinese, and 94 it doesn't know. In the four pairs of a Japanese and a simplified Chinese expansion with the same
+  cards, the Japanese one always has the lower number.
+- **One English set has the same fault in part**: 48 cards in `en/xyp` have products of Japanese promos. It is left as it is, because English follows the app's rules, and would have to change there too.
+
+| Turned down | Why |
+|---|---|
+| A list of sets, or only `M6a` | Somebody would have to notice the next one, and when TCGdex is corrected |
+| Using the product in the Japanese expansion instead | Both expansions have the same cards in the same order, so it could be worked out. But that would be two guesses in a row: which expansion is Japanese, and which of several pictures of a card is which. Without a price, the first guess can do no harm |
+| CardCorpus' product numbers | It has the right ones for `ja/M6a`. It would be a new source of products, and belongs to #26 and #29 |
+| Looking in the price job | It would need the list and all cards every day, for something that only changes with an import |
+
+**What could go wrong:** a Japanese set that is printed again as a whole, with an expansion of its own, looks like another language. At Cardmarket there is one such pair, and TCGdex has no products for either. Its cards would have no price, and the import says so.
 
 ## Pictures: which other sources there are
 

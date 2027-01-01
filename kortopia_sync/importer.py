@@ -1,6 +1,7 @@
 """The import, run by hand on a Mac: sets, cards, pictures, and the fingerprints that the app's scanner knows the cards by. In its folder:
 
     tcgdex.tar.gz      TCGdex's cards as they were last fetched
+    cardmarket-products.json.gz   Which expansion each of Cardmarket's products is in
     pictures/          Every picture that was fetched
     pictures.json      What each address gave
     cardtool/          The app's tool that makes the fingerprints, see fingerprints.py
@@ -19,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from . import cardcorpus, collected, fingerprints, joining, tcgdex
+from . import cardcorpus, collected, expansions, fingerprints, joining, tcgdex
 from .pictures import FOLDER, Pictures, smaller
 from .problem import Problem
 from .server import Server, TooManyRefused
@@ -68,6 +69,8 @@ class Import:
             self._join_collected()
         except Problem as e:  # Without the server's cards there is nothing to compare with.
             return [f"Cards: {e}"]
+        if self.options.only in (None, "cards"):
+            self._leave_out_other_languages()
         self.catalog = self._only_ours(self.catalog)
         if not self.catalog.sets:
             raise Problem(f"There is no set {self.only_set}. An id is written as en/sv01, and capitals count")
@@ -87,6 +90,27 @@ class Import:
             return c
         return c._replace(sets=[s for s in c.sets if self._ours(s)], cards=[x for x in c.cards if self._ours(x)], left_out={},
                           broken=[b for b in c.broken if b.startswith(self.only_set + "-")])
+
+    def _leave_out_other_languages(self) -> None:
+        """TCGdex sometimes gives a card the product of the same card in another language. No price is better than that one's."""
+        doubtful = [c for c in self.catalog.cards if c["id"].startswith(expansions.LANGUAGE + "/") and c.get("references")]
+        if not doubtful:
+            return
+        products, problem = expansions.fetch(self.folder, self.options.dry_run, os.environ.get("KORTOPIA_PRODUCTS_FILE") or expansions.URL)
+        if not products or not self.catalog.english:
+            problem = problem or "TCGdex has no products of English cards to compare with"
+            kept = {c["id"]: [r for r in self.there.get(c["id"], {}).get("references") or [] if r.get("version") in c.get("versions", [])] for c in doubtful}
+            cards = [{k: v for k, v in {**c, "references": kept.get(c["id"], c.get("references"))}.items() if k != "references" or v} for c in self.catalog.cards]
+            self.problems.append(f"Cardmarket's list of products: {problem}. Without it nobody can tell which products are in another language, so the Japanese cards keep "
+                                 "the ones that the server has, and new cards have none. Run again later")
+        else:
+            if problem:
+                self.problems.append(f"Cardmarket's list of products: {problem}. The one from last time was used. Run again later")
+            cards, notes = expansions.without_other_languages(self.catalog.cards, products, self.catalog.english)
+            for note in notes:
+                if not self.only_set or note.startswith(self.only_set + ":"):
+                    self.say(f"  {note}.")
+        self.catalog = self.catalog._replace(cards=cards)
 
     # Cards that were collected by hand ----------------------------------------------------------------------------------
 
